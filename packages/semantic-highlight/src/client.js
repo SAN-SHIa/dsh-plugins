@@ -25,7 +25,13 @@ window.__ModuleLoader__.load({
         border: 0 !important;
         margin: 0 !important;
         cursor: text !important;
-        -webkit-user-drag: none;
+      }
+      /* Markers are prose, including nested bold/italic text. Override link or
+         theme selection rules even when highlight colors are switched off. */
+      ${MARK}, ${MARK} * {
+        -webkit-user-select: text !important;
+        user-select: text !important;
+        -webkit-user-drag: none !important;
       }
       ${MARK} > svg { display: none !important; }
       ${MARK}:empty { display: none !important; }
@@ -159,12 +165,13 @@ window.__ModuleLoader__.load({
         }, HighlightStyle));
 
         // `hl:` is not a navigable scheme: swallow activation by mouse, keyboard, or
-        // middle click, and keep a drag from carrying the marker away as a link.
+        // middle click. CSS disables link dragging; do not cancel dragstart,
+        // which also fires for native drags of selected text.
         ctx.effect(() => {
           const guard = event => {
             if (markOf(event.target)) event.preventDefault();
           };
-          const types = ['click', 'auxclick', 'dragstart'];
+          const types = ['click', 'auxclick'];
           for (const type of types) document.addEventListener(type, guard, true);
           return () => {
             for (const type of types) document.removeEventListener(type, guard, true);

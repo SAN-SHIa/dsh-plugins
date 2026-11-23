@@ -126,6 +126,23 @@ test('styles every marker the prompt teaches, case-insensitively, with balanced 
   dispose();
 });
 
+test('markers and nested emphasis stay selectable with colors on or off', () => {
+  const form = createForm({enabled: true});
+  const {style, dispose} = mount({form});
+  for (const enabled of [true, false]) {
+    form.publish({enabled});
+    const css = style().children[0];
+    const selector = 'a[href^="hl:" i], a[href^="hl:" i] *';
+    const rule = css.slice(css.indexOf(selector)).split('}')[0];
+    assert.ok(css.includes(selector));
+    assert.match(rule, /-webkit-user-select: text !important;/);
+    assert.match(rule, /\n\s*user-select: text !important;/);
+    assert.match(rule, /-webkit-user-drag: none !important;/);
+    assert.doesNotMatch(rule, /font-weight|pointer-events/);
+  }
+  dispose();
+});
+
 test('host switch off keeps markers inert but drops the colors, and follows later changes', () => {
   const form = createForm({enabled: false});
   const {style, dispose} = mount({form});
@@ -184,9 +201,12 @@ test('settings entry disables the switch and says so when the setting is not wri
   dispose();
 });
 
-test('marker activation and drags are swallowed; ordinary links are left alone', () => {
+test('marker activation is swallowed without intercepting selection, copy, or text dragging', () => {
   const {dispose} = mount();
-  assert.deepEqual([...listeners.keys()].sort(), ['auxclick', 'click', 'dragstart']);
+  assert.deepEqual([...listeners.keys()].sort(), ['auxclick', 'click']);
+  for (const type of ['pointerdown', 'mousedown', 'selectstart', 'selectionchange', 'dragstart', 'copy', 'contextmenu']) {
+    assert.equal(listeners.has(type), false, `${type} must remain native`);
+  }
   for (const type of listeners.keys()) {
     let prevented = 0;
     const event = target => ({target, preventDefault: () => { prevented++; }});

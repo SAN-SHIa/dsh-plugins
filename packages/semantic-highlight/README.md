@@ -33,7 +33,7 @@ Disabling the whole plugin instead also unloads the stylesheet, so existing mark
 
 - `src/prompt.js`: the model-facing contract (surface condition, marker names, how much to mark, where never to mark).
 - `src/host.js`: the volatile `enabled` setting and one `systemPrompt` section whose text is empty while the switch is off.
-- `src/client.js`: one stylesheet in `shell.overlay`, a capture guard that keeps `hl:` links from navigating or being dragged, and the switch row in `plugins.bundle.config`. The switch and the stylesheet read the setting through `configForms`; without that service highlights stay on and no switch is shown.
+- `src/client.js`: one stylesheet in `shell.overlay`, explicit text-selection styles for markers and nested emphasis, a capture guard that prevents `hl:` navigation without cancelling native text gestures, and the switch row in `plugins.bundle.config`. The switch and the stylesheet read the setting through `configForms`; without that service highlights stay on and no switch is shown.
 
 The plugin replaces no renderer and rewrites no message DOM: the host Markdown renderer already turns these links into `<a href="hl:…">`, during streaming as well, and the stylesheet matches that attribute. No polling, mutation observer, or timer is added.
 
