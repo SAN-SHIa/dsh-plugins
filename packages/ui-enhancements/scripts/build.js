@@ -10,10 +10,10 @@ const features = [
 // Inline the shared row module into the same factory as its importing feature.
 const rowModule = await readFile(new URL('src/features/pinned-session-row.js', root), 'utf8');
 const layoutModule = await readFile(new URL('src/features/session-row-layout.js', root), 'utf8');
-let body = layoutModule.replace('export function sessionRowLayout', 'function sessionRowLayout') + '\n' + rowModule.replace('export function createPinnedRow', 'function createPinnedRow') + '\n';
+let body = layoutModule.replaceAll('export function ', 'function ') + '\n' + rowModule.replace('export function createPinnedRow', 'function createPinnedRow') + '\n';
 for (const [key, file] of features) {
   const fileText = await readFile(new URL(`src/features/${file}.js`, root), 'utf8');
-  const source = fileText.replace("import {createPinnedRow} from './pinned-session-row.js';\n", '').replace("import {sessionRowLayout} from './session-row-layout.js';\n", '');
+  const source = fileText.replace("import {createPinnedRow} from './pinned-session-row.js';\n", '').replace("import {sessionRowLayout, folderIconMask} from './session-row-layout.js';\n", '');
   if (!source.startsWith('export function createFeature(require) {') || /\bimport\s/.test(source)) {
     throw new Error(`Unsupported feature module: ${file}`);
   }

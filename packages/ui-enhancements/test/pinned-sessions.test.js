@@ -50,6 +50,10 @@ test('unpin, archive and reconnect cannot open a stale shortcut; empty group dis
 });
 test('heading toggles rows; narrow sidebar omits the portal and disposal removes only the mount', () => {
   const s = setup(); assert.equal(s.slot(false).children[1], false);
+  const chevron = s.render().children[1].children[1];
+  assert.equal(chevron.type, 'svg');
+  assert.equal(chevron.props['aria-hidden'], true);
+  assert.equal(chevron.props.viewBox, '0 0 16 16');
   s.render().children[1].props.onClick(); assert.equal(s.render().children[1].props['aria-expanded'], false);
   assert.equal(s.render().children[2], false); s.render().children[1].props.onClick(); assert.equal(links(s.render()).length, 2);
   s.dispose(); assert.equal(s.region.removed, s.region.first);

@@ -4,6 +4,10 @@ window.__ModuleLoader__.load({
   factory(require) {
 // One geometry for native date-view rows and the pinned projection.
 // Only CSS is shared: host menus, selection and remote decorations keep ownership.
+function folderIconMask() {
+  return `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")`;
+}
+
 function sessionRowLayout(row) {
   return `
     ${row} {
@@ -357,11 +361,17 @@ function createFeature(require) {
         ${column} .kB3qhq_root { background: transparent !important; }
         @media (hover: hover) {
           ${column} ${session}:not([aria-selected="true"]):hover {
-            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent) !important;
+            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent) !important;
           }
         }
         ${column} ${session}[aria-selected="true"] {
-          background-color: color-mix(in srgb, var(--dsw-alias-brand-primary) 18%, transparent) !important;
+          /* Neutral tint instead of a large saturated brand-color plate. */
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) !important;
+          background-image: none !important;
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent) !important;
+        }
+        ${desktop} body[data-ds-dark-theme] ${frame} > .PIRFFq_sidebarCol ${session}[aria-selected="true"] {
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent) !important;
         }
       }
     `;
@@ -664,10 +674,13 @@ function createFeature(require) {
   const PinnedRow = createPinnedRow(require);
   // Do not style nested action buttons: they belong to the host and its skin.
   // Same folder glyph as the date-view project line, so both read identically.
-  const FOLDER = `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")`;
+  const FOLDER = folderIconMask();
   const css =
     '.local-pins{min-width:0;margin:4px 0 8px;color:var(--dsw-alias-label-primary);font:inherit}' +
-    '.local-pins-heading{display:flex;align-items:center;gap:7px;min-height:28px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}' +
+    '.local-pins-heading{display:flex;align-items:center;gap:5px;min-height:28px;line-height:20px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}' +
+    '.local-pins-chevron{display:block;flex:none;width:12px;height:12px;transform:rotate(0deg);transition:transform 120ms ease-out}' +
+    '.local-pins-heading[aria-expanded=true] .local-pins-chevron{transform:rotate(90deg)}' +
+    '@media(prefers-reduced-motion:reduce){.local-pins-chevron{transition:none}}' +
     '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
     '.local-pins-list{min-width:0;max-height:32vh;overflow:auto;padding-inline-end:6px;box-sizing:border-box}' +
     '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
@@ -715,7 +728,9 @@ function createFeature(require) {
     return h('section', {className: 'local-pins', 'aria-label': t('heading')},
       h('style', null, css),
       h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
-        onClick: () => setExpanded(v => !v)}, t('heading'), h('span', {'aria-hidden': true}, expanded ? '⌄' : '›')),
+        onClick: () => setExpanded(v => !v)}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
+          'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
+          strokeLinecap: 'round', strokeLinejoin: 'round'}, h('path', {d: 'm6 4 4 4-4 4'}))),
       expanded && h('div', {className: 'local-pins-list', role: 'tree', 'aria-label': t('heading')}, ids.map(id =>
         h(PinItem, {key: id, id, minute, home, panelActive, workspaceText, useSessions, useWorkspaces, useSessionStatus,
           open, runAction, requestRename, useSessionAccess, useContextMenu, useContextMenuTarget, renderFactorySlot}))));
@@ -791,7 +806,28 @@ const projectSubtitles = (() => {
 function createFeature(require) {
   const React = require('react');
   const row = 'body[data-dsh-claude-style][data-dsh-claude-date-groups] .kB3qhq_root [data-row-key^="session:"]';
+  const project = 'body[data-dsh-claude-style] .kB3qhq_root [data-row-key^="workspace:"]';
   const css = sessionRowLayout(row) + `
+    /* Reuse the native folder seat. Keep its parent row's actions and chevron. */
+    ${project} > .JoiKIa_folder {
+      display: inline-flex !important;
+      position: static !important;
+      flex: 0 0 14px;
+      width: 14px;
+      height: 14px;
+      order: -1;
+      margin-inline: 0 6px;
+      color: var(--dsw-alias-label-tertiary);
+      background: currentColor;
+      -webkit-mask: ${folderIconMask()} center / contain no-repeat;
+      mask: ${folderIconMask()} center / contain no-repeat;
+      pointer-events: none;
+    }
+    ${project} > .JoiKIa_folder > svg { display: none; }
+    @media (forced-colors: active) {
+      ${project} > .JoiKIa_folder { color: CanvasText; forced-color-adjust: none; }
+    }
+
     ${row} > .dsh-claude-date-chip::before {
       content: '';
       position: absolute;
@@ -800,8 +836,8 @@ function createFeature(require) {
       width: 11px;
       height: 11px;
       background: currentColor;
-      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E") center / contain no-repeat;
-      mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E") center / contain no-repeat;
+      -webkit-mask: ${folderIconMask()} center / contain no-repeat;
+      mask: ${folderIconMask()} center / contain no-repeat;
     }
     ${row}[aria-selected="true"] > .dsh-claude-date-chip { color: var(--dsw-alias-label-secondary); }
   `;

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {sessionRowLayout} from '../src/features/session-row-layout.js';
+import {sessionRowLayout, folderIconMask} from '../src/features/session-row-layout.js';
+import {createFeature} from '../src/features/project-subtitles.js';
 const source = readFileSync(new URL('../src/features/project-subtitles.js', import.meta.url), 'utf8');
 const css = sessionRowLayout('.test-row');
 test('project subtitles only change native date-view sessions', () => {
@@ -26,4 +27,17 @@ test('pinned wrapper does not add indentation and metadata has consistent metric
   assert.ok(css.includes('height: 44px !important'));
   assert.ok(css.includes('font-size: 13px !important'));
   assert.ok(css.includes('font-size: 11px !important'));
+});
+test('workspace headings reuse the shared folder without replacing native controls', () => {
+  let Component;
+  createFeature(() => ({createElement: (_, props, css) => css})).apply({slots: {
+    inject: (_, fn) => fn(), register: (_, component) => {Component = component;},
+  }});
+  const css = Component();
+  assert.ok(css.includes('[data-row-key^="workspace:"] > .JoiKIa_folder'));
+  assert.ok(css.includes('display: inline-flex !important'));
+  assert.ok(css.includes('order: -1'));
+  assert.ok(css.includes('mask: ' + folderIconMask()));
+  assert.ok(!css.includes('JoiKIa_chevron'));
+  assert.ok(!css.includes('JoiKIa_projectText'));
 });
