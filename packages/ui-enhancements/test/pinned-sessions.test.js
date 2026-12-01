@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {readFileSync} from 'node:fs';
+import {createFeature} from '../src/features/pinned-sessions.js';
+
+// Exercise the host slot and its projected rows without modifying any real pins.
+function setup() {
+  const row = (id, extra) => ({id, title: id, retainedBy: {}, ...extra});
+  const statuses = new Map([['two', {running: true}]]);
+  const sessions = {projectionsBySession: {one: {values: {subagentCatalog: [{id: 'two'}]}}}, byId: {one: row('one'), two: row('two', {retainedBy: {mainView: 1}}),
+    archived: row('archived'), child: row('child', {origin: 'subagent'}), draft: row('draft', {blank: true})}};
+  const ws = {phase: 'ready', state: 'ready', pinnedSessionIds: ['two', 'archived', 'one', 'two', 'missing', 'child', 'draft'],
+    archivedSessionIds: ['archived'], items: [{title: 'Project A', sessionIds: ['one']}, {title: 'Project B', sessionIds: ['two']}]};
+  const opened = [];
+  let component, props, target = null, expanded = true, cleanup;
+  const region = {ownerDocument: {createElement: () => ({style: {}, remove() {region.removed = this;}})}, prepend(node) {this.first = node;}};
+  const React = {createElement: (type, props, ...children) => ({type, props, children}), useMemo: fn => fn(),
+    useRef: () => ({current: {closest: () => ({querySelector: () => region})}}), useLayoutEffect: fn => {cleanup ??= fn();},
+    memo: x => x, useSyncExternalStore: (_sub, get) => get(),
+    useState: initial => initial === true ? [expanded, fn => {expanded = fn(expanded);}] : [target, v => {target = v;}], Fragment: 'fragment'};
+  createFeature(name => name === 'react' ? React : {createPortal: node => node}).apply({
+    slots: {inject: (_, fn) => fn(), register: (opts, fn) => {component = fn; props = opts.inject();}}, locale: {register: () => {}, bind: () => key => key}, contextMenus: {active: {}},
+    sessions: {list: {getSnapshot: () => sessions}}, workspaces: {list: {getSnapshot: () => ws}},
+    uiWorkspace: {openSession: id => opened.push(id)}, effect: fn => fn(),
+  });
+  const slot = wide => component({...props, wide, useWorkspaces: fn => fn(ws), useSessions: fn => fn(sessions), useSessionAccess: () => true, useContextMenuTarget: () => false, renderFactorySlot: () => null,
+    useHostInfo: fn => fn({home: '/home/me'}), useSessionStatus: fn => fn(statuses), usePanelInfo: fn => fn({activePanelId: null}), useContextMenu: () => ({getTriggerProps: target => ({target})}), t: key => key});
+  const render = () => {slot(true); const portal = slot(true).children[1]; return portal.type(portal.props);};
+  return {render, slot, ws, sessions, region, opened, dispose: () => cleanup()};
+}
+// Each entry is a PinItem element; render it to reach the row it produces.
+const links = section => section.children[2].children[0].map(item => item.type(item.props));
+
+test('projects host pins across workspaces in pin order, independent of visible project rows', () => {
+  const s = setup(); const [two, one] = links(s.render());
+  assert.deepEqual(links(s.render()).map(n => n.props.row.id), ['two','one']);
+  assert.equal(two.props.selected, true); assert.equal(one.props.selected, false);
+  assert.deepEqual([two.props.workspace.title, one.props.workspace.title], ['Project B', 'Project A']);
+  assert.equal(two.props.status.running, true); assert.equal(one.props.runningSubagentCount, 1);
+  assert.equal(two.props.home, '/home/me'); assert.ok(Number.isFinite(two.props.now));
+  two.props.open('two'); assert.deepEqual(s.opened, ['two']);
+  s.sessions.byId.one.title = 'renamed'; assert.equal(links(s.render())[1].props.row.title, 'renamed');
+});
+test('unpin, archive and reconnect cannot open a stale shortcut; empty group disappears', () => {
+  const s = setup(); const [two, one] = links(s.render());
+  s.ws.pinnedSessionIds = ['one']; two.props.open('two'); assert.equal(links(s.render()).length, 1);
+  s.ws.state = 'loading'; one.props.open('one'); assert.equal(s.render(), null);
+  s.ws.state = 'ready'; s.ws.archivedSessionIds = ['one']; one.props.open('one'); assert.equal(s.render(), null);
+  assert.deepEqual(s.opened, []);
+});
+test('heading toggles rows; narrow sidebar omits the portal and disposal removes only the mount', () => {
+  const s = setup(); assert.equal(s.slot(false).children[1], false);
+  s.render().children[1].props.onClick(); assert.equal(s.render().children[1].props['aria-expanded'], false);
+  assert.equal(s.render().children[2], false); s.render().children[1].props.onClick(); assert.equal(links(s.render()).length, 2);
+  s.dispose(); assert.equal(s.region.removed, s.region.first);
+});
+test('pinned projection consumes shared geometry rather than independent offsets', () => {
+  const source = readFileSync(new URL('../src/features/pinned-sessions.js', import.meta.url), 'utf8');
+  assert.match(source, /sessionRowLayout\(/);
+  assert.doesNotMatch(source, /align-self:|height:44px| - 2px/);
+});
+

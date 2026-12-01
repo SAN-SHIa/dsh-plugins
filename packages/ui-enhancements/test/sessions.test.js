@@ -63,6 +63,12 @@ test('uses local system faces on sidebar labels without global font overrides', 
   assert.doesNotMatch(css, /PingFang SC|@font-face|\burl\(|(?:body|html)\s*\{/);
 });
 
+test('typography sets 13px titles without taking ownership of row geometry', () => {
+  const {css} = setup();
+  assert.match(css, /font-size: 13px !important/);
+  assert.doesNotMatch(css, /padding-inline|margin-inline|border-inline/);
+});
+
 test('deepens only light-theme tree titles without overriding accessibility colors', () => {
   const {css} = setup();
   assert.match(css, /@media \(forced-colors: none\) and \(prefers-contrast: no-preference\)\s*\{\s*body:not\(\[data-ds-dark-theme\]\) \.kB3qhq_root \[role="treeitem"\]:not\(\[aria-disabled="true"\]\)\s+:is\(\.JoiKIa_title, \.JoiKIa_searchResultTitle\)\s*\{\s*color: color-mix\(in srgb, currentColor 65%, black\);/);

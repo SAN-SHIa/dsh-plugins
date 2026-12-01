@@ -4,12 +4,16 @@ const root = new URL('../', import.meta.url);
 const features = [
   ['typographySessions', 'typography-sessions'], ['sidebarGlass', 'glass'],
   ['fileTooltips', 'file-tooltips'], ['closePriority', 'close-priority'], ['sidechatShortcut', 'sidechat'],
+  ['runningSessions', 'running-sessions'], ['pinnedSessions', 'pinned-sessions'], ['projectSubtitles', 'project-subtitles'],
 ];
-// Feature modules intentionally have no static imports. Wrap their factories in
-// lexical scopes rather than adding a bundler/runtime dependency to this plugin.
-let body = '';
+// Keep feature factories lexically isolated with no bundler/runtime dependency.
+// Inline the shared row module into the same factory as its importing feature.
+const rowModule = await readFile(new URL('src/features/pinned-session-row.js', root), 'utf8');
+const layoutModule = await readFile(new URL('src/features/session-row-layout.js', root), 'utf8');
+let body = layoutModule.replace('export function sessionRowLayout', 'function sessionRowLayout') + '\n' + rowModule.replace('export function createPinnedRow', 'function createPinnedRow') + '\n';
 for (const [key, file] of features) {
-  const source = await readFile(new URL(`src/features/${file}.js`, root), 'utf8');
+  const fileText = await readFile(new URL(`src/features/${file}.js`, root), 'utf8');
+  const source = fileText.replace("import {createPinnedRow} from './pinned-session-row.js';\n", '').replace("import {sessionRowLayout} from './session-row-layout.js';\n", '');
   if (!source.startsWith('export function createFeature(require) {') || /\bimport\s/.test(source)) {
     throw new Error(`Unsupported feature module: ${file}`);
   }

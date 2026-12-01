@@ -5,7 +5,7 @@ export function createFeature(require) {
     const frame = '.PIRFFq_frame:not([data-sidebar-drawer]):not([data-sidebar-collapsed])';
     const desktop = 'html[data-platform="darwin"]';
     const column = `${desktop} ${frame} > .PIRFFq_sidebarCol`;
-    const session = '[role="treeitem"]:is([data-row-key^="session:"], .JoiKIa_searchResultRow)';
+    const session = '[role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
     const css = `
       @media (min-width: 768px) and (prefers-reduced-transparency: no-preference)
         and (prefers-contrast: no-preference) and (forced-colors: none) {

@@ -23,10 +23,15 @@ export function createFeature(require) {
       .kB3qhq_root .JoiKIa_projectRow :is(.JoiKIa_title, .JoiKIa_renameInput) {
         line-height: 1.5 !important;
       }
+      /* Session titles are one step smaller than workspace names; the line box
+         stays 20px so row geometry does not change. */
+      .kB3qhq_root :is([data-row-key^="session:"], [data-local-pinned-session]) .JoiKIa_title {
+        font-size: 13px !important;
+      }
     `;
     // Read rendered order only when invoked; no polling or DOM observer.
     // Off-screen rows in the scroll container count, collapsed/hidden rows do not.
-    const rowSelector = '[role="treeitem"][data-row-key^="session:"], .JoiKIa_searchResultRow[role="treeitem"]';
+    const rowSelector = '[data-local-pinned-session], [role="treeitem"][data-row-key^="session:"], .JoiKIa_searchResultRow[role="treeitem"]';
     function sessionAt(index) {
       const sidebar = document.querySelector('.kB3qhq_root');
       if (!sidebar) return null;

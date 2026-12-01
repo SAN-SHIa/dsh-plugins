@@ -2,6 +2,240 @@
 window.__ModuleLoader__.load({
   id: 'dsh-ui-enhancements',
   factory(require) {
+// One geometry for native date-view rows and the pinned projection.
+// Only CSS is shared: host menus, selection and remote decorations keep ownership.
+function sessionRowLayout(row) {
+  return `
+    ${row} {
+      position: relative !important;
+      display: flex !important;
+      box-sizing: border-box !important;
+      height: 44px !important;
+      min-height: 44px !important;
+      border-inline: 1px solid transparent !important;
+      border-radius: 6px !important;
+      padding: 5px 8px 19px 26px !important;
+      margin: 0 !important;
+      gap: 0 !important;
+      align-items: center !important;
+      background-clip: padding-box;
+    }
+    ${row} > .local-pins-text { display: contents; }
+    ${row} .JoiKIa_title {
+      flex: 1 1 auto !important;
+      min-width: 0;
+      margin: 0 !important;
+      font-size: 13px !important;
+      line-height: 20px !important;
+    }
+    ${row} > .JoiKIa_slot {
+      position: absolute !important;
+      inset: 5px auto auto 5px !important;
+      width: 16px !important;
+      height: 20px !important;
+      margin: 0 !important;
+      transform: none !important;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    /* Remote badges use the left gutter. Running bars keep the right seat. */
+    ${row}:has(> .JoiKIa_slot > svg[data-state="ongoing"]) { padding-right: 30px !important; }
+    ${row} > .JoiKIa_slot:has(> svg[data-state="ongoing"]) {
+      inset: 5px 8px auto auto !important;
+    }
+    ${row} > :is(.JoiKIa_rowResting, .JoiKIa_rowActions) {
+      position: static !important;
+      align-self: center !important;
+      height: 20px !important;
+      margin: 0 0 0 6px !important;
+      flex: none;
+    }
+    ${row} :is(.dsh-claude-date-chip, .local-pins-project) {
+      display: block !important;
+      position: absolute !important;
+      position-anchor: auto;
+      inset: 26px 8px auto 26px !important;
+      width: auto !important;
+      max-width: none !important;
+      max-inline-size: none !important;
+      min-width: 0;
+      box-sizing: border-box;
+      height: 15px;
+      margin: 0 !important;
+      padding: 0 0 0 15px !important;
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      font-size: 11px !important;
+      line-height: 15px !important;
+      color: var(--dsw-alias-label-tertiary);
+    }
+    ${row} .local-pins-folder {
+      position: absolute; left: 0; top: 2px; width: 11px; height: 11px;
+    }
+    ${row}[aria-selected="true"] :is(.dsh-claude-date-chip, .local-pins-project) {
+      color: var(--dsw-alias-label-secondary);
+    }
+  `;
+}
+
+// SessionNodeItem is private to ui-workspace in 0.2.2-rc.5. Mirror its DOM
+// contract, but keep operations, menu providers, overlays and icons host-owned.
+function createPinnedRow(require) {
+  const React = require('react');
+  const {HoverCard, StateDot, Tooltip, IconPinFillRegular, IconArchiveOutlineRegular,
+    relativeTime} = require('@deepseek-ai/dsh-client-ui-primitives');
+  const h = React.createElement;
+  const css = name => 'JoiKIa_' + name;
+  const stop = event => event.stopPropagation();
+
+  function statuses(row, status, count, t) {
+    const pending = {
+      approval: ['status.waitingApproval', 'status.compact.approval'],
+      'plan-review': ['status.planReview', 'status.compact.planReview'],
+      question: ['status.waitingAnswer', 'status.compact.answer'],
+    }[status?.pendingInteraction?.kind];
+    const result = [];
+    if (Array.isArray(pending)) result.push({state: 'warning', label: t(pending[0]), short: t(pending[1])});
+    else if (status?.running ?? row.running) result.push({state: 'ongoing', label: t('status.running')});
+    if (count > 0) result.push({state: 'ongoing', label: t(count === 1
+      ? 'status.subagentsRunning.one' : 'status.subagentsRunning.other', {n: count})});
+    if (!result.length) result.push(status?.completionUnread === true
+      ? {state: 'done', label: t('status.completed')} : {state: 'idle', label: t('status.idle')});
+    return result;
+  }
+
+  function displayPath(path, home) {
+    if (!path || !home || /^[A-Za-z]:[/\\]|^\\\\/.test(path) || /^[A-Za-z]:[/\\]|^\\\\/.test(home)) return path;
+    const root = home.replace(/\/+$/, '');
+    if (!root) return path;
+    if (path.replace(/\/+$/, '') === root) return '~';
+    return path.startsWith(root + '/') ? '~' + path.slice(root.length) : path;
+  }
+
+  function timeLabels(updatedAt, now, t) {
+    if (!Number.isFinite(updatedAt)) return {};
+    const {unit, n} = relativeTime(updatedAt, now);
+    const compact = unit === 'now' ? t('time.now') : t('time.' + unit, {n});
+    return {compact, full: unit === 'now' ? compact : t('time.ago', {t: compact})};
+  }
+
+  // Preserve the public title-clipping hooks without running an animation loop.
+  function scrollTitle(el, reveal) {
+    if (!el) return;
+    const max = el.scrollWidth - el.clientWidth;
+    if (reveal && max <= 8) return;
+    const smooth = reveal && !el.ownerDocument.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (el.scrollTo) el.scrollTo({left: reveal ? max : 0, behavior: smooth ? 'smooth' : 'instant'});
+    else el.scrollLeft = reveal ? max : 0;
+    el.toggleAttribute('data-clipped', reveal && el.scrollLeft + 1 < max);
+    el.toggleAttribute('data-scrolled', reveal && el.scrollLeft > 0);
+  }
+
+  // Ambient extensions belong to WorkspaceBrowser; footer entries cannot
+  // render its sibling slots. Do not manufacture a session binding here.
+  function HoverBody({title, workspace, path, time, states}) {
+    return h('div', {className: css('hoverContent')},
+      h('div', {className: css('hoverTitle')}, title),
+      workspace && h('div', {className: css('hoverPath')}, workspace),
+      path && h('div', {className: css('hoverPath')}, path),
+      time && h('div', {className: css('hoverTime')}, time),
+      states.map(s => h('div', {key: s.label, className: css('hoverStatus')},
+        h(StateDot, {state: s.state}), h('span', null, s.label))));
+  }
+
+  function QuickActions({target, runAction, useSessionAccess, t}) {
+    const id = target.value.sessionId;
+    const archive = useSessionAccess(id, 'workspace/archiveSession');
+    const unpin = useSessionAccess(id, 'workspace/unpinSession');
+    const button = (action, label, aria, Icon, pinned) => h(Tooltip, {label: t(label),
+      side: 'bottom', align: 'end', delayMs: 500, portal: true},
+    h('button', {type: 'button', className: css('iconButton') + (pinned ? ' ' + css('pinnedAction') : ''),
+      'aria-label': t(aria), onClick: e => {e.stopPropagation(); runAction(target, action);}}, h(Icon, {size: 14})));
+    // Host touch CSS hides non-pin quick actions beneath the slot wrapper.
+    return h('span', {'data-slot': 'local-pins.quick-actions', style: {display: 'contents'}},
+      archive && button('session.archive/archive', 'actions.archive', 'menu.archiveSession', IconArchiveOutlineRegular, false),
+      unpin && button('session.pin/pin', 'actions.unpin', 'menu.unpinSession', IconPinFillRegular, true));
+  }
+
+  return function PinnedRow({row, selected, now, status, runningSubagentCount = 0, workspace, home,
+    open, requestRename, runAction, renderFactorySlot, useContextMenu,
+    useContextMenuTarget, useSessionAccess, t}) {
+    const rawTitle = row.title?.trim() || '';
+    const title = row.blank ? t('session.new') : rawTitle || t('session.untitled');
+    const target = row.blank ? undefined : {kind: 'session', value: {sessionId: row.id, displayTitle: rawTitle}};
+    const states = statuses(row, status, runningSubagentCount, t);
+    const primary = states[0];
+    const {compact, full} = row.blank ? {} : timeLabels(row.updatedAt, now, t);
+    const path = row.cwd || workspace?.path;
+    const workspaceName = workspace?.title === 'default-workspace' ? t('workspace.defaultName')
+      : workspace?.title?.trim() || (workspace?.path || path)?.split(/[/\\]/).filter(Boolean).pop() || path || t('group.ungrouped');
+    const menuOpen = useContextMenuTarget(v => v?.kind === 'session' && v.value.sessionId === row.id);
+    const renamable = useSessionAccess(row.id, 'session/rename');
+    const {getTriggerProps} = useContextMenu();
+    const rowRef = React.useRef(null);
+    const titleRef = React.useRef(null);
+    const cancelRename = React.useRef(null);
+    React.useEffect(() => () => {cancelRename.current?.();}, []);
+    React.useEffect(() => {
+      scrollTitle(titleRef.current, menuOpen || !!rowRef.current?.matches(':hover'));
+    }, [menuOpen, title]);
+    const armRename = e => {
+      if (e.detail !== 1 || !renamable || !requestRename || !target) return;
+      const win = e.currentTarget.ownerDocument.defaultView;
+      cancelRename.current?.();
+      const cancel = () => {win.removeEventListener('blur', cancel); cancelRename.current = null;};
+      cancelRename.current = cancel;
+      win.addEventListener('blur', cancel, {once: true});
+    };
+    const onKeyDown = e => {
+      if (e.defaultPrevented || e.repeat || e.nativeEvent?.isComposing || e.target !== e.currentTarget ||
+        (e.key !== 'Enter' && e.key !== ' ') || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      open(row.id);
+    };
+    const anchor = h('div', {ref: rowRef, 'data-local-pinned-session': row.id, 'data-row-key': 'pinned:' + row.id,
+      className: [css('sessionRow'), selected && css('selected'), menuOpen && css('menuOpen')].filter(Boolean).join(' '),
+      role: 'treeitem', 'aria-selected': selected, 'aria-current': selected ? 'page' : undefined, tabIndex: 0,
+      onClick: e => {
+        if (!e.defaultPrevented && !e.target.closest?.('button, a, input, [role="button"], [role="menuitem"]')) open(row.id);
+      }, ...getTriggerProps(target, {onKeyDown}),
+      onPointerEnter: e => {if (e.pointerType !== 'touch') scrollTitle(titleRef.current, true);},
+      onPointerLeave: () => {if (!menuOpen) scrollTitle(titleRef.current, false);},
+    },
+    h('span', {className: css('slot')}, !row.blank && primary.state !== 'idle' &&
+      h(React.Fragment, null, h(StateDot, {state: primary.state}),
+        states.map(s => h('span', {key: s.label, className: css('visuallyHidden')}, s.label)))),
+    h('span', {className: 'local-pins-text'},
+      h('span', {ref: titleRef, className: css('title'), onMouseDown: armRename,
+        onScroll: e => {
+          const el = e.currentTarget;
+          const revealing = el.scrollLeft > 0;
+          el.toggleAttribute('data-scrolled', revealing);
+          el.toggleAttribute('data-clipped', revealing && el.scrollLeft + 1 < el.scrollWidth - el.clientWidth);
+        }, onDoubleClick: !target || !renamable || !requestRename ? undefined : e => {
+          e.stopPropagation();
+          if (!cancelRename.current) return;
+          cancelRename.current();
+          requestRename(row.id, rawTitle);
+        }}, title),
+      workspaceName && h('span', {className: 'local-pins-project', title: path || workspaceName},
+        h('span', {className: 'local-pins-folder', 'aria-hidden': true}), h('span', null, workspaceName))),
+    target && h('span', {className: css('rowResting')},
+      h('span', {className: css('time') + (primary.short ? '' : ' ' + css('timestamp')),
+        'aria-hidden': primary.short ? true : undefined}, primary.short ?? compact),
+      h('span', {className: css('pinIndicator'), role: 'img', 'aria-label': t('row.pinned'), title: t('row.pinned')},
+        h(IconPinFillRegular, {size: 14}))),
+    target && h('span', {className: css('rowActions'), onClick: stop},
+      renderFactorySlot('contextMenu.button', {target, label: t('actions.session.aria', {name: title}), className: css('iconButton')}),
+      h('span', {className: css('rowQuickActions')}, runAction && h(QuickActions, {target, runAction, useSessionAccess, t}))));
+    return h(HoverCard, {anchor, content: h(HoverBody, {title, workspace: workspaceName, path: displayPath(path, home), time: full, states}),
+      openDelayMs: 800, grouped: true, disabled: menuOpen, copyText: target && (rawTitle || undefined),
+      copyLabel: t('copy'), copiedLabel: t('hover.copied')});
+  };
+}
+
 const typographySessions = (() => {
 function createFeature(require) {
     const React = require('react');
@@ -28,10 +262,15 @@ function createFeature(require) {
       .kB3qhq_root .JoiKIa_projectRow :is(.JoiKIa_title, .JoiKIa_renameInput) {
         line-height: 1.5 !important;
       }
+      /* Session titles are one step smaller than workspace names; the line box
+         stays 20px so row geometry does not change. */
+      .kB3qhq_root :is([data-row-key^="session:"], [data-local-pinned-session]) .JoiKIa_title {
+        font-size: 13px !important;
+      }
     `;
     // Read rendered order only when invoked; no polling or DOM observer.
     // Off-screen rows in the scroll container count, collapsed/hidden rows do not.
-    const rowSelector = '[role="treeitem"][data-row-key^="session:"], .JoiKIa_searchResultRow[role="treeitem"]';
+    const rowSelector = '[data-local-pinned-session], [role="treeitem"][data-row-key^="session:"], .JoiKIa_searchResultRow[role="treeitem"]';
     function sessionAt(index) {
       const sidebar = document.querySelector('.kB3qhq_root');
       if (!sidebar) return null;
@@ -100,7 +339,7 @@ function createFeature(require) {
     const frame = '.PIRFFq_frame:not([data-sidebar-drawer]):not([data-sidebar-collapsed])';
     const desktop = 'html[data-platform="darwin"]';
     const column = `${desktop} ${frame} > .PIRFFq_sidebarCol`;
-    const session = '[role="treeitem"]:is([data-row-key^="session:"], .JoiKIa_searchResultRow)';
+    const session = '[role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
     const css = `
       @media (min-width: 768px) and (prefers-reduced-transparency: no-preference)
         and (prefers-contrast: no-preference) and (forced-colors: none) {
@@ -310,9 +549,280 @@ function createFeature(require) {
 
 return createFeature;
 })();
+const runningSessions = (() => {
+function createFeature(require) {
+  const React = require('react');
+  // DSH 0.2.2-rc.5: style only the owner's primary leading status.
+  // Pending interactions outrank activity; archived/blank rows have no marker.
+  const row = '.kB3qhq_root [role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
+  const indicator = 'svg[data-state="ongoing"]';
+  const cell = `:is(${row} > .JoiKIa_slot, ${row} > .JoiKIa_searchResultHeading > .JoiKIa_slot):has(> ${indicator})`;
+  // Preserve Claude's original trailing spinner seat (14x16, end 6px).
+  // Never move this seat to the left gutter used by remote/workspace icons.
+  const claudeCell = `body[data-dsh-claude-style]:not([data-dsh-claude-ongoing-side="left"]) ${row}[data-dsh-claude-row-status="active"] > .JoiKIa_slot:has(> ${indicator})`;
+  // One document-level event subscription per mounted style, never per row.
+  const subscribeVisibility = (notify) => {
+    document.addEventListener('visibilitychange', notify);
+    return () => document.removeEventListener('visibilitychange', notify);
+  };
+  const isHidden = () => document.hidden;
+  const serverHidden = () => true;
+  const pausedCss = `${cell}::before { animation-play-state: paused; }`;
+  const css = `
+    ${cell} {
+      position: relative;
+      inset: auto;
+    }
+    ${claudeCell} {
+      position: absolute;
+      inset-inline-start: auto;
+      inset-inline-end: 6px;
+      top: 50%;
+      bottom: auto;
+      width: 14px;
+      height: 16px;
+      transform: translateY(-50%);
+    }
+    ${cell} > ${indicator} {
+      display: none;
+    }
+    ${cell}::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      margin: auto;
+      width: 14px;
+      height: 12px;
+      pointer-events: none;
+      /* Center in the original spinner seat, with no gutter relocation. */
+      /* User-selected ByteDance palette: brandcolorcode.com/bytedance. */
+      --local-eq-1: #115FB3;
+      --local-eq-2: #0095FD;
+      --local-eq-3: #00CBD4;
+      --local-eq-4: #6FE8DF;
+      background-image:
+        linear-gradient(var(--local-eq-1), var(--local-eq-1)),
+        linear-gradient(var(--local-eq-2), var(--local-eq-2)),
+        linear-gradient(var(--local-eq-3), var(--local-eq-3)),
+        linear-gradient(var(--local-eq-4), var(--local-eq-4));
+      background-repeat: no-repeat;
+      background-position: 0 50%, 4px 50%, 8px 50%, 12px 50%;
+      background-size: 2px 5px, 2px 10px, 2px 7px, 2px 4px;
+      /* Four keyframe intervals x six steps / 2.4s = 10 visual updates/s.
+         Unlike continuous background-size interpolation, values hold between steps. */
+      animation: local-sidebar-equalizer 2.4s steps(6, end) infinite;
+    }
+    @keyframes local-sidebar-equalizer {
+      0%, 100% { background-size: 2px 5px, 2px 10px, 2px 7px, 2px 4px; }
+      25% { background-size: 2px 9px, 2px 6px, 2px 4px, 2px 10px; }
+      50% { background-size: 2px 6px, 2px 4px, 2px 12px, 2px 7px; }
+      75% { background-size: 2px 4px, 2px 12px, 2px 6px, 2px 9px; }
+    }
+    [data-sidebar-collapsed] ${cell}::before {
+      animation-play-state: paused;
+    }
+    @media (hover: hover) {
+      ${claudeCell}:is([role="treeitem"]:hover > *, .JoiKIa_menuOpen > *)::before {
+        animation-play-state: paused;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      ${cell}::before { animation: none; }
+    }
+    @media (forced-colors: active) {
+      ${cell}::before {
+        forced-color-adjust: none;
+        --local-eq-1: CanvasText;
+        --local-eq-2: CanvasText;
+        --local-eq-3: CanvasText;
+        --local-eq-4: CanvasText;
+      }
+    }
+  `;
+  function RunningSessionStyle() {
+    const hidden = React.useSyncExternalStore(subscribeVisibility, isHidden, serverHidden);
+    return React.createElement('style', {'data-local-running-sessions': 'equalizer'},
+      hidden ? css + pausedCss : css);
+  }
+  return {
+    inject: ['slots'],
+    apply(ctx) {
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action', id: 'local-running-sessions', order: 1002,
+      }, RunningSessionStyle));
+    },
+  };
+}
+
+return createFeature;
+})();
+const pinnedSessions = (() => {
+function createFeature(require) {
+  const React = require('react');
+  const {createPortal} = require('react-dom');
+  const h = React.createElement;
+  const PinnedRow = createPinnedRow(require);
+  // Do not style nested action buttons: they belong to the host and its skin.
+  // Same folder glyph as the date-view project line, so both read identically.
+  const FOLDER = `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")`;
+  const css =
+    '.local-pins{min-width:0;margin:4px 0 8px;color:var(--dsw-alias-label-primary);font:inherit}' +
+    '.local-pins-heading{display:flex;align-items:center;gap:7px;min-height:28px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}' +
+    '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
+    '.local-pins-list{min-width:0;max-height:32vh;overflow:auto;padding-inline-end:6px;box-sizing:border-box}' +
+    '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
+    '.local-pins-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
+    '.local-pins-list [aria-selected=true] .local-pins-project{color:var(--dsw-alias-label-secondary)}' +
+    sessionRowLayout('body .kB3qhq_root .local-pins-list [data-local-pinned-session]');
+
+  function eligible(row) {
+    return row && row.origin !== 'subagent' && (!row.blank || row.retainedBy.mainView > 0);
+  }
+  // One shared minute clock: relative times only change once a minute, so no
+  // pinned row needs to re-render for it more often than that.
+  const clock = {
+    now: () => Math.floor(Date.now() / 60000) * 60000,
+    subscribe(fn) { const id = setInterval(fn, 60000); return () => clearInterval(id); },
+  };
+  const NONE = [];
+  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  // A stable selection: keep the previous array when its members are unchanged,
+  // so unrelated session updates (streaming turns) never re-render this section.
+  const keep = () => {
+    let previous = [];
+    return next => same(previous, next) ? previous : (previous = next);
+  };
+  // Memoized lazily: creating the feature must not depend on React internals.
+  let MemoRow;
+  const rowComponent = () => MemoRow ??= (React.memo ? React.memo(PinnedRow) : PinnedRow);
+  function PinList({useSessions, useWorkspaces, useSessionStatus, useHostInfo, usePanelInfo, workspaceText, t,
+    open, runAction, requestRename, useSessionAccess, useContextMenu, useContextMenuTarget, renderFactorySlot}) {
+    const pins = useWorkspaces(s => s.pinnedSessionIds);
+    const archived = useWorkspaces(s => s.archivedSessionIds);
+    const ready = useWorkspaces(s => s.phase === 'ready' && s.state !== 'loading');
+    const select = React.useMemo(() => {
+      const stable = keep();
+      const excluded = new Set(archived);
+      const wanted = [...new Set(pins)].filter(id => !excluded.has(id));
+      return sessions => stable(wanted.filter(id => eligible(sessions.byId[id])));
+    }, [pins, archived]);
+    const ids = useSessions(select);
+    const home = useHostInfo(info => info.home);
+    const panelActive = usePanelInfo(info => info.activePanelId !== null);
+    const [expanded, setExpanded] = React.useState(true);
+    const minute = React.useSyncExternalStore(clock.subscribe, clock.now, clock.now);
+    if (!ready || !ids.length) return null;
+    return h('section', {className: 'local-pins', 'aria-label': t('heading')},
+      h('style', null, css),
+      h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
+        onClick: () => setExpanded(v => !v)}, t('heading'), h('span', {'aria-hidden': true}, expanded ? '⌄' : '›')),
+      expanded && h('div', {className: 'local-pins-list', role: 'tree', 'aria-label': t('heading')}, ids.map(id =>
+        h(PinItem, {key: id, id, minute, home, panelActive, workspaceText, useSessions, useWorkspaces, useSessionStatus,
+          open, runAction, requestRename, useSessionAccess, useContextMenu, useContextMenuTarget, renderFactorySlot}))));
+  }
+  // Each row subscribes only to its own session, status and owning project.
+  function PinItem({id, minute, home, panelActive, workspaceText, useSessions, useWorkspaces, useSessionStatus, ...rest}) {
+    const row = useSessions(s => s.byId[id]);
+    const status = useSessionStatus(s => s.get(id));
+    const workspace = useWorkspaces(s => s.items.find(item => item.sessionIds.includes(id)));
+    // The count needs both tables. Select a primitive from each so an unrelated
+    // update re-renders this row only when one of its own sub-agents changes.
+    const childIds = useSessions(sessions => (sessions.projectionsBySession[id]?.values.subagentCatalog || NONE).map(child => child.id).join(','));
+    const fallbackRunning = useSessions(sessions => childIds === '' ? 0 : childIds.split(',').filter(c => sessions.byId[c]?.running === true).join(','));
+    const liveRunning = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running === true).join(','));
+    const liveKnown = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running !== undefined).join(','));
+    const runningSubagentCount = childIds === '' ? 0 : childIds.split(',').filter(c =>
+      liveKnown.split(',').includes(c) ? liveRunning.split(',').includes(c) : String(fallbackRunning).split(',').includes(c)).length;
+    if (!row) return null;
+    return h(rowComponent(), {...rest, row, now: minute, home, t: workspaceText, selected: !panelActive && row.retainedBy.mainView > 0,
+      workspace, status, runningSubagentCount});
+  }
+
+  function PinnedSection({wide, ...props}) {
+    const anchor = React.useRef(null);
+    const [target, setTarget] = React.useState(null);
+    React.useLayoutEffect(() => {
+      if (!wide) return;
+      // This host has one workspace slot and no before-list slot. Its region
+      // and footer share a sidebar lifetime. Never move or clone host rows.
+      const region = anchor.current?.closest('.kB3qhq_root')?.querySelector('[data-sidebar-scrollport] .kB3qhq_regionArea');
+      if (!region) return;
+      const mount = region.ownerDocument.createElement('div');
+      mount.style.flex = 'none';
+      region.prepend(mount);
+      setTarget(mount);
+      return () => { mount.remove(); setTarget(null); };
+    }, [wide]);
+    return h(React.Fragment, null, h('span', {ref: anchor, hidden: true}),
+      wide && target && createPortal(h(PinList, props), target));
+  }
+  return {
+    inject: ['slots', 'uiWorkspace', 'workspaces', 'sessions', 'locale', 'contextMenus', 'remote'],
+    apply(ctx) {
+      const hostInfo = {getSnapshot: () => ctx.remote.$host, subscribe: fn => ctx.on('connection/reset', fn)};
+      const workspaceText = ctx.locale.bind('workspace');
+      // Resolve on activation, not at render time. The host checks current
+      // permissions, owns confirmations, and reports action failures itself.
+      const runAction = (target, id) => {
+        const resolution = ctx.contextMenus.resolve(target);
+        try { resolution.select(id); } finally { resolution.dispose(); }
+      };
+      const requestRename = (sessionId, displayTitle) => runAction({kind: 'session', value: {sessionId, displayTitle}}, 'session.rename/rename');
+      ctx.effect(() => ctx.locale.register('localPinnedSessions', {
+        en: {heading: 'Pinned'}, zh: {heading: '置顶'},
+      }));
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action', id: 'local-pinned-sessions', locale: 'localPinnedSessions',
+        inject: () => ({hooks: {contextMenuTarget: ctx.contextMenus.active, hostInfo}, workspaceText, runAction, requestRename, open(id) {
+          const ws = ctx.workspaces.list.getSnapshot();
+          if (ws.phase === 'ready' && ws.state !== 'loading' && ws.pinnedSessionIds.includes(id) &&
+              !ws.archivedSessionIds.includes(id) && eligible(ctx.sessions.list.getSnapshot().byId[id])) {
+            ctx.uiWorkspace.openSession(id);
+          }
+        }}),
+      }, PinnedSection));
+    },
+  };
+}
+
+return createFeature;
+})();
+const projectSubtitles = (() => {
+function createFeature(require) {
+  const React = require('react');
+  const row = 'body[data-dsh-claude-style][data-dsh-claude-date-groups] .kB3qhq_root [data-row-key^="session:"]';
+  const css = sessionRowLayout(row) + `
+    ${row} > .dsh-claude-date-chip::before {
+      content: '';
+      position: absolute;
+      inset-inline-start: 0;
+      top: 2px;
+      width: 11px;
+      height: 11px;
+      background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    ${row}[aria-selected="true"] > .dsh-claude-date-chip { color: var(--dsw-alias-label-secondary); }
+  `;
+  function ProjectSubtitles() {
+    return React.createElement('style', {'data-local-project-subtitles': true}, css);
+  }
+  return {
+    inject: ['slots'],
+    apply(ctx) {
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action', id: 'local-project-subtitles', order: 1002,
+      }, ProjectSubtitles));
+    },
+  };
+}
+
+return createFeature;
+})();
 // The entry only orchestrates independently disposable feature scopes.
 function createPlugin(require) {
-  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut};
+  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles};
   return {
     inject: ['configForms'],
     apply(ctx) {
