@@ -7,7 +7,7 @@
   "engines": {"node": ">=22"},
   "workspaces": ["packages/*"],
   "scripts": {
-    "build": "npm run build --workspace=dsh-ui-enhancements && npm run build --workspace=dsh-workspace-drop",
+    "build": "npm run build --workspace=dsh-ui-enhancements",
     "test": "npm run test --workspaces",
     "check": "npm run build && node scripts/check-release.js && npm test",
     "pack:plugins": "node scripts/pack.js"
