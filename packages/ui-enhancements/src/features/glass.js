@@ -23,17 +23,17 @@ export function createFeature(require) {
         ${column} .kB3qhq_root { background: transparent !important; }
         @media (hover: hover) {
           ${column} ${session}:not([aria-selected="true"]):hover {
-            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent) !important;
+            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent) !important;
           }
         }
         ${column} ${session}[aria-selected="true"] {
           /* Neutral tint instead of a large saturated brand-color plate. */
-          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) !important;
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent) !important;
           background-image: none !important;
-          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent) !important;
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent) !important;
         }
         ${desktop} body[data-ds-dark-theme] ${frame} > .PIRFFq_sidebarCol ${session}[aria-selected="true"] {
-          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent) !important;
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent) !important;
         }
       }
     `;

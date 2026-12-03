@@ -3,7 +3,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
 
-const source = readFileSync(new URL('../src/features/typography-sessions.js', import.meta.url), 'utf8').replace('export function createFeature', 'function createFeature') + '\nwindow.__ModuleLoader__.load({factory: createFeature});';
+const typeSource = readFileSync(new URL('../src/features/sidebar-type.js', import.meta.url), 'utf8').replaceAll('export function ', 'function ');
+const source = typeSource + '\n' + readFileSync(new URL('../src/features/typography-sessions.js', import.meta.url), 'utf8').replace("import {sidebarType, sidebarTypeVariables} from './sidebar-type.js';\n", '').replace('export function createFeature', 'function createFeature') + '\nwindow.__ModuleLoader__.load({factory: createFeature});';
 
 function row(options = {}) {
   return {
@@ -51,27 +52,26 @@ function setup(rows = []) {
   return {commands, cleanup, css: Style()[2], queries: () => queryCount};
 }
 
-test('uses local system faces on sidebar labels without global font overrides', () => {
+test('sidebar typography defines three shared tiers without changing row geometry', () => {
   const {css} = setup();
-  assert.match(css, /--local-sidebar-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;/);
-  assert.match(css, /font-weight: 400;/);
-  assert.match(css, /font-weight: 400 !important;/);
-  assert.match(css, /\.JoiKIa_projectRow [^{]+\{\s*line-height: 1\.5/);
-  assert.match(css, /\.kB3qhq_root :is\([^)]*\.JoiKIa_title[^)]*\.JoiKIa_searchResultTitle[^)]*\.JoiKIa_renameInput/);
-  assert.match(css, /font-size: 14px/);
-  assert.match(css, /line-height: 20px/);
-  assert.doesNotMatch(css, /PingFang SC|@font-face|\burl\(|(?:body|html)\s*\{/);
+  for (const part of ['--local-sidebar-primary-size:14px', '--local-sidebar-secondary-size:12px', '--local-sidebar-time-size:11px',
+    '.local-pins-heading', '.dsh-claude-date-header', '.dsh-claude-ws-menu-trigger', '.dsh-claude-ws-menu-label', '.Kjh-qa_sectionLabel', '.kB3qhq_newSessionLabel', '.dsh-claude-account-user']) assert.ok(css.includes(part));
+  assert.ok(css.includes('font-weight: 400 !important'));
+  assert.ok(css.includes('var(--local-sidebar-primary-line, 20px)'));
+  assert.ok(css.includes('var(--local-sidebar-secondary-line, 15px)'));
+  assert.doesNotMatch(css, /border-inline|@font-face/);
+  assert.ok(css.includes('--local-sidebar-section-inset: 10px'));
+  assert.ok(css.includes('left: calc(var(--local-sidebar-section-inset) - 6px) !important'));
+  assert.ok(css.includes('gap: 5px !important'));
 });
 
-test('typography sets 13px titles without taking ownership of row geometry', () => {
+test('all three text tiers use semantic theme colors without light-only darkening', () => {
   const {css} = setup();
-  assert.match(css, /font-size: 13px !important/);
-  assert.doesNotMatch(css, /padding-inline|margin-inline|border-inline/);
-});
-
-test('deepens only light-theme tree titles without overriding accessibility colors', () => {
-  const {css} = setup();
-  assert.match(css, /@media \(forced-colors: none\) and \(prefers-contrast: no-preference\)\s*\{\s*body:not\(\[data-ds-dark-theme\]\) \.kB3qhq_root \[role="treeitem"\]:not\(\[aria-disabled="true"\]\)\s+:is\(\.JoiKIa_title, \.JoiKIa_searchResultTitle\)\s*\{\s*color: color-mix\(in srgb, currentColor 65%, black\);/);
+  for (const [tier, color] of [['primary', 'primary'], ['secondary', 'secondary'], ['time', 'tertiary']]) {
+    assert.ok(css.includes('color: var(--local-sidebar-' + tier + '-color, var(--dsw-alias-label-' + color + ')) !important'));
+  }
+  assert.ok(css.includes('--local-sidebar-primary-color: var(--dsw-alias-label-caption)'));
+  assert.doesNotMatch(css, /color-mix|currentColor 65%|black/);
 });
 
 test('registers three macOS commands without querying on startup', () => {

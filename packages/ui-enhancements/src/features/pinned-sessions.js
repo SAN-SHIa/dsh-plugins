@@ -1,5 +1,7 @@
 import {createPinnedRow} from './pinned-session-row.js';
 import {sessionRowLayout, folderIconMask} from './session-row-layout.js';
+import {createPinnedSelectors, countRunningChildren, createWorkspaceLookup, createMinuteClock, pinnedDuplicateCss} from './pinned-performance.js';
+import {sidebarType} from './sidebar-type.js';
 export function createFeature(require) {
   const React = require('react');
   const {createPortal} = require('react-dom');
@@ -10,34 +12,22 @@ export function createFeature(require) {
   const FOLDER = folderIconMask();
   const css =
     '.local-pins{min-width:0;margin:4px 0 8px;color:var(--dsw-alias-label-primary);font:inherit}' +
-    '.local-pins-heading{display:flex;align-items:center;gap:5px;min-height:28px;line-height:20px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}' +
+    '.local-pins-heading{display:flex;align-items:center;gap:5px;min-height:28px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;font:inherit;cursor:pointer;' + sidebarType('secondary') + '}' +
     '.local-pins-chevron{display:block;flex:none;width:12px;height:12px;transform:rotate(0deg);transition:transform 120ms ease-out}' +
     '.local-pins-heading[aria-expanded=true] .local-pins-chevron{transform:rotate(90deg)}' +
     '@media(prefers-reduced-motion:reduce){.local-pins-chevron{transition:none}}' +
     '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
-    '.local-pins-list{min-width:0;max-height:32vh;overflow:auto;padding-inline-end:6px;box-sizing:border-box}' +
+    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:32vh;overflow-x:hidden;overflow-y:auto;padding-inline:2px 12px;box-sizing:border-box}' +
     '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
     '.local-pins-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.local-pins-list [aria-selected=true] .local-pins-project{color:var(--dsw-alias-label-secondary)}' +
     sessionRowLayout('body .kB3qhq_root .local-pins-list [data-local-pinned-session]');
 
   function eligible(row) {
     return row && row.origin !== 'subagent' && (!row.blank || row.retainedBy.mainView > 0);
   }
-  // One shared minute clock: relative times only change once a minute, so no
-  // pinned row needs to re-render for it more often than that.
-  const clock = {
-    now: () => Math.floor(Date.now() / 60000) * 60000,
-    subscribe(fn) { const id = setInterval(fn, 60000); return () => clearInterval(id); },
-  };
-  const NONE = [];
-  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-  // A stable selection: keep the previous array when its members are unchanged,
-  // so unrelated session updates (streaming turns) never re-render this section.
-  const keep = () => {
-    let previous = [];
-    return next => same(previous, next) ? previous : (previous = next);
-  };
+  const clock = createMinuteClock();
+  const selectors = createPinnedSelectors();
+  const workspaceFor = createWorkspaceLookup();
   // Memoized lazily: creating the feature must not depend on React internals.
   let MemoRow;
   const rowComponent = () => MemoRow ??= (React.memo ? React.memo(PinnedRow) : PinnedRow);
@@ -46,20 +36,17 @@ export function createFeature(require) {
     const pins = useWorkspaces(s => s.pinnedSessionIds);
     const archived = useWorkspaces(s => s.archivedSessionIds);
     const ready = useWorkspaces(s => s.phase === 'ready' && s.state !== 'loading');
-    const select = React.useMemo(() => {
-      const stable = keep();
-      const excluded = new Set(archived);
-      const wanted = [...new Set(pins)].filter(id => !excluded.has(id));
-      return sessions => stable(wanted.filter(id => eligible(sessions.byId[id])));
-    }, [pins, archived]);
+    const select = React.useMemo(() => selectors.order(pins, archived), [pins, archived]);
     const ids = useSessions(select);
+    const duplicateCss = React.useMemo(() => pinnedDuplicateCss(ids), [ids]);
     const home = useHostInfo(info => info.home);
     const panelActive = usePanelInfo(info => info.activePanelId !== null);
     const [expanded, setExpanded] = React.useState(true);
-    const minute = React.useSyncExternalStore(clock.subscribe, clock.now, clock.now);
+    const clockNeeded = expanded && ready && ids.length > 0;
+    const minute = React.useSyncExternalStore(clockNeeded ? clock.subscribe : clock.idleSubscribe, clock.getSnapshot, clock.getSnapshot);
     if (!ready || !ids.length) return null;
     return h('section', {className: 'local-pins', 'aria-label': t('heading')},
-      h('style', null, css),
+      h('style', null, css + duplicateCss),
       h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
         onClick: () => setExpanded(v => !v)}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
           'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
@@ -70,17 +57,16 @@ export function createFeature(require) {
   }
   // Each row subscribes only to its own session, status and owning project.
   function PinItem({id, minute, home, panelActive, workspaceText, useSessions, useWorkspaces, useSessionStatus, ...rest}) {
-    const row = useSessions(s => s.byId[id]);
-    const status = useSessionStatus(s => s.get(id));
-    const workspace = useWorkspaces(s => s.items.find(item => item.sessionIds.includes(id)));
-    // The count needs both tables. Select a primitive from each so an unrelated
-    // update re-renders this row only when one of its own sub-agents changes.
-    const childIds = useSessions(sessions => (sessions.projectionsBySession[id]?.values.subagentCatalog || NONE).map(child => child.id).join(','));
-    const fallbackRunning = useSessions(sessions => childIds === '' ? 0 : childIds.split(',').filter(c => sessions.byId[c]?.running === true).join(','));
-    const liveRunning = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running === true).join(','));
-    const liveKnown = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running !== undefined).join(','));
-    const runningSubagentCount = childIds === '' ? 0 : childIds.split(',').filter(c =>
-      liveKnown.split(',').includes(c) ? liveRunning.split(',').includes(c) : String(fallbackRunning).split(',').includes(c)).length;
+    const selectRow = React.useMemo(() => selectors.row(id), [id]);
+    const selectStatus = React.useMemo(() => selectors.status(id), [id]);
+    const selectChildren = React.useMemo(() => selectors.children(id), [id]);
+    const selectWorkspace = React.useMemo(() => state => workspaceFor(state, id), [id]);
+    const row = useSessions(selectRow);
+    const status = useSessionStatus(selectStatus);
+    const workspace = useWorkspaces(selectWorkspace);
+    const children = useSessions(selectChildren);
+    const selectCount = React.useMemo(() => state => countRunningChildren(children, state), [children]);
+    const runningSubagentCount = useSessionStatus(selectCount);
     if (!row) return null;
     return h(rowComponent(), {...rest, row, now: minute, home, t: workspaceText, selected: !panelActive && row.retainedBy.mainView > 0,
       workspace, status, runningSubagentCount});

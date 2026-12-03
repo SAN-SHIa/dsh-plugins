@@ -1,11 +1,15 @@
 // One geometry for native date-view rows and the pinned projection.
 // Only CSS is shared: host menus, selection and remote decorations keep ownership.
+import {sidebarType} from './sidebar-type.js';
+
 export function folderIconMask() {
   return `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")`;
 }
 
 export function sessionRowLayout(row) {
   return `
+    /* Extend the painted row 2px left and 6px right. Compensate the
+       content insets so title, badges and timestamp retain their positions. */
     ${row} {
       position: relative !important;
       display: flex !important;
@@ -14,8 +18,9 @@ export function sessionRowLayout(row) {
       min-height: 44px !important;
       border-inline: 1px solid transparent !important;
       border-radius: 6px !important;
-      padding: 5px 8px 19px 26px !important;
-      margin: 0 !important;
+      padding: 5px 14px 19px 28px !important;
+      width: calc(100% + 8px) !important;
+      margin: 0 -6px 0 -2px !important;
       gap: 0 !important;
       align-items: center !important;
       background-clip: padding-box;
@@ -25,12 +30,11 @@ export function sessionRowLayout(row) {
       flex: 1 1 auto !important;
       min-width: 0;
       margin: 0 !important;
-      font-size: 13px !important;
-      line-height: 20px !important;
+      ${sidebarType('primary')}
     }
     ${row} > .JoiKIa_slot {
       position: absolute !important;
-      inset: 5px auto auto 5px !important;
+      inset: 5px auto auto 7px !important;
       width: 16px !important;
       height: 20px !important;
       margin: 0 !important;
@@ -40,9 +44,9 @@ export function sessionRowLayout(row) {
       justify-content: center;
     }
     /* Remote badges use the left gutter. Running bars keep the right seat. */
-    ${row}:has(> .JoiKIa_slot > svg[data-state="ongoing"]) { padding-right: 30px !important; }
+    ${row}:has(> .JoiKIa_slot > svg[data-state="ongoing"]) { padding-right: 36px !important; }
     ${row} > .JoiKIa_slot:has(> svg[data-state="ongoing"]) {
-      inset: 5px 8px auto auto !important;
+      inset: 5px 14px auto auto !important;
     }
     ${row} > :is(.JoiKIa_rowResting, .JoiKIa_rowActions) {
       position: static !important;
@@ -55,7 +59,7 @@ export function sessionRowLayout(row) {
       display: block !important;
       position: absolute !important;
       position-anchor: auto;
-      inset: 26px 8px auto 26px !important;
+      inset: 26px 14px auto 28px !important;
       width: auto !important;
       max-width: none !important;
       max-inline-size: none !important;
@@ -67,15 +71,37 @@ export function sessionRowLayout(row) {
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
-      font-size: 11px !important;
-      line-height: 15px !important;
-      color: var(--dsw-alias-label-tertiary);
+      ${sidebarType('secondary')}
+    }
+    /* Reuse the host's relative updatedAt label; no extra session subscription
+       or timer. Keep it visible on the project line when hover actions appear. */
+    ${row} > .JoiKIa_rowResting { display: contents !important; }
+    /* Only hide the passive badge; keep the permission-aware unpin button
+       in the host action strip for hover, keyboard focus and touch controls. */
+    ${row} > .JoiKIa_rowResting > .JoiKIa_pinIndicator { display: none !important; }
+    ${row} .JoiKIa_timestamp {
+      display: block !important;
+      position: absolute !important;
+      inset: 26px 14px auto auto !important;
+      height: 15px;
+      max-width: 5em;
+      margin: 0 !important;
+      ${sidebarType('time')}
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: end;
+    }
+    ${row}:has(.JoiKIa_timestamp) :is(.dsh-claude-date-chip, .local-pins-project) {
+      inset-inline-end: 78px !important;
+    }
+    @media (hover: hover) {
+      ${row}:is(:hover, .JoiKIa_menuOpen) > .JoiKIa_rowResting > :not(.JoiKIa_timestamp) { display: none !important; }
+      html[data-input-modality="keyboard"] ${row}:focus-within > .JoiKIa_rowResting > :not(.JoiKIa_timestamp) { display: none !important; }
     }
     ${row} .local-pins-folder {
       position: absolute; left: 0; top: 2px; width: 11px; height: 11px;
-    }
-    ${row}[aria-selected="true"] :is(.dsh-claude-date-chip, .local-pins-project) {
-      color: var(--dsw-alias-label-secondary);
     }
   `;
 }

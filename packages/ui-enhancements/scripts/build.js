@@ -4,16 +4,19 @@ const root = new URL('../', import.meta.url);
 const features = [
   ['typographySessions', 'typography-sessions'], ['sidebarGlass', 'glass'],
   ['fileTooltips', 'file-tooltips'], ['closePriority', 'close-priority'], ['sidechatShortcut', 'sidechat'],
-  ['runningSessions', 'running-sessions'], ['pinnedSessions', 'pinned-sessions'], ['projectSubtitles', 'project-subtitles'],
+  ['runningSessions', 'running-sessions'], ['pinnedSessions', 'pinned-sessions'], ['projectSubtitles', 'project-subtitles'], ['workspaceCollapse', 'workspace-collapse'],
 ];
 // Keep feature factories lexically isolated with no bundler/runtime dependency.
 // Inline the shared row module into the same factory as its importing feature.
+const collapseModule = await readFile(new URL('src/features/workspace-collapse-control.js', root), 'utf8');
+const typeModule = await readFile(new URL('src/features/sidebar-type.js', root), 'utf8');
 const rowModule = await readFile(new URL('src/features/pinned-session-row.js', root), 'utf8');
-const layoutModule = await readFile(new URL('src/features/session-row-layout.js', root), 'utf8');
-let body = layoutModule.replaceAll('export function ', 'function ') + '\n' + rowModule.replace('export function createPinnedRow', 'function createPinnedRow') + '\n';
+const performanceModule = await readFile(new URL('src/features/pinned-performance.js', root), 'utf8');
+const layoutModule = (await readFile(new URL('src/features/session-row-layout.js', root), 'utf8')).replace("import {sidebarType} from './sidebar-type.js';\n", '');
+let body = collapseModule.replace('export function ', 'function ') + '\n' + typeModule.replaceAll('export function ', 'function ') + '\n' + performanceModule.replaceAll('export function ', 'function ') + '\n' + layoutModule.replaceAll('export function ', 'function ') + '\n' + rowModule.replace('export function createPinnedRow', 'function createPinnedRow') + '\n';
 for (const [key, file] of features) {
   const fileText = await readFile(new URL(`src/features/${file}.js`, root), 'utf8');
-  const source = fileText.replace("import {createPinnedRow} from './pinned-session-row.js';\n", '').replace("import {sessionRowLayout, folderIconMask} from './session-row-layout.js';\n", '');
+  const source = fileText.replace("import {mountWorkspaceCollapse} from './workspace-collapse-control.js';\n", '').replace("import {sidebarType, sidebarTypeVariables} from './sidebar-type.js';\n", '').replace("import {sidebarType} from './sidebar-type.js';\n", '').replace("import {createPinnedSelectors, countRunningChildren, createWorkspaceLookup, createMinuteClock, pinnedDuplicateCss} from './pinned-performance.js';\n", '').replace("import {createPinnedRow} from './pinned-session-row.js';\n", '').replace("import {sessionRowLayout, folderIconMask} from './session-row-layout.js';\n", '');
   if (!source.startsWith('export function createFeature(require) {') || /\bimport\s/.test(source)) {
     throw new Error(`Unsupported feature module: ${file}`);
   }

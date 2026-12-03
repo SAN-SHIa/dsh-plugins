@@ -7,8 +7,8 @@ createFeature(() => ({createElement: (tag, props, text) => text})).apply({slots:
 }});
 const css = render();
 test('selection uses neutral tint instead of brand fill and has a subtle boundary', () => {
- assert.ok(css.includes('label-primary) 8%, transparent'));
- assert.ok(css.includes('label-primary) 11%, transparent'));
+ assert.ok(css.includes('label-primary) 5%, transparent'));
+ assert.ok(css.includes('label-primary) 7%, transparent'));
  assert.ok(css.includes('background-image: none !important'));
  assert.ok(css.includes('box-shadow: inset 0 0 0 1px'));
  assert.ok(!css.includes('brand-primary'));

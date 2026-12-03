@@ -12,11 +12,11 @@ function setup() {
   const ws = {phase: 'ready', state: 'ready', pinnedSessionIds: ['two', 'archived', 'one', 'two', 'missing', 'child', 'draft'],
     archivedSessionIds: ['archived'], items: [{title: 'Project A', sessionIds: ['one']}, {title: 'Project B', sessionIds: ['two']}]};
   const opened = [];
-  let component, props, target = null, expanded = true, cleanup;
+  let component, props, target = null, expanded = true, cleanup, clockSubscription;
   const region = {ownerDocument: {createElement: () => ({style: {}, remove() {region.removed = this;}})}, prepend(node) {this.first = node;}};
   const React = {createElement: (type, props, ...children) => ({type, props, children}), useMemo: fn => fn(),
     useRef: () => ({current: {closest: () => ({querySelector: () => region})}}), useLayoutEffect: fn => {cleanup ??= fn();},
-    memo: x => x, useSyncExternalStore: (_sub, get) => get(),
+    memo: x => x, useSyncExternalStore: (subscribe, get) => {clockSubscription = subscribe; return get();},
     useState: initial => initial === true ? [expanded, fn => {expanded = fn(expanded);}] : [target, v => {target = v;}], Fragment: 'fragment'};
   createFeature(name => name === 'react' ? React : {createPortal: node => node}).apply({
     slots: {inject: (_, fn) => fn(), register: (opts, fn) => {component = fn; props = opts.inject();}}, locale: {register: () => {}, bind: () => key => key}, contextMenus: {active: {}},
@@ -26,12 +26,12 @@ function setup() {
   const slot = wide => component({...props, wide, useWorkspaces: fn => fn(ws), useSessions: fn => fn(sessions), useSessionAccess: () => true, useContextMenuTarget: () => false, renderFactorySlot: () => null,
     useHostInfo: fn => fn({home: '/home/me'}), useSessionStatus: fn => fn(statuses), usePanelInfo: fn => fn({activePanelId: null}), useContextMenu: () => ({getTriggerProps: target => ({target})}), t: key => key});
   const render = () => {slot(true); const portal = slot(true).children[1]; return portal.type(portal.props);};
-  return {render, slot, ws, sessions, region, opened, dispose: () => cleanup()};
+  return {render, slot, ws, sessions, region, opened, clockSubscription: () => clockSubscription, dispose: () => cleanup()};
 }
 // Each entry is a PinItem element; render it to reach the row it produces.
 const links = section => section.children[2].children[0].map(item => item.type(item.props));
 
-test('projects host pins across workspaces in pin order, independent of visible project rows', () => {
+test('projects host pins across workspaces, independent of visible project rows', () => {
   const s = setup(); const [two, one] = links(s.render());
   assert.deepEqual(links(s.render()).map(n => n.props.row.id), ['two','one']);
   assert.equal(two.props.selected, true); assert.equal(one.props.selected, false);
@@ -64,3 +64,30 @@ test('pinned projection consumes shared geometry rather than independent offsets
   assert.doesNotMatch(source, /align-self:|height:44px| - 2px/);
 });
 
+test('collapsed, empty and reconnecting sections choose the timer-free subscription', () => {
+  const s = setup();
+  s.render(); const active = s.clockSubscription();
+  s.render().children[1].props.onClick(); s.render(); const idle = s.clockSubscription();
+  assert.notEqual(idle, active);
+  s.render().children[1].props.onClick(); s.render(); assert.equal(s.clockSubscription(), active);
+  s.ws.state = 'loading'; s.render(); assert.equal(s.clockSubscription(), idle);
+  s.ws.state = 'ready'; s.ws.pinnedSessionIds = []; s.render(); assert.equal(s.clockSubscription(), idle);
+});
+test('pinned section follows latest activity and reorders without changing host pins', () => {
+  const s = setup(); const original = [...s.ws.pinnedSessionIds];
+  s.sessions.byId.one.updatedAt = 200; s.sessions.byId.two.updatedAt = 100;
+  assert.deepEqual(links(s.render()).map(n => n.props.row.id), ['one', 'two']);
+  s.sessions.byId.two.updatedAt = 300;
+  assert.deepEqual(links(s.render()).map(n => n.props.row.id), ['two', 'one']);
+  assert.deepEqual(s.ws.pinnedSessionIds, original);
+});
+test('deduplication CSS stays while folded, changes on unpin and vanishes on reconnect', () => {
+  const s = setup();
+  const initial = s.render().children[0].children[0];
+  assert.ok(initial.includes('[data-sidebar-list-area]'));
+  s.render().children[1].props.onClick();
+  assert.equal(s.render().children[0].children[0], initial);
+  s.ws.pinnedSessionIds = ['one'];
+  assert.notEqual(s.render().children[0].children[0], initial);
+  s.ws.state = 'loading'; assert.equal(s.render(), null);
+});

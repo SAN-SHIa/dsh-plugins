@@ -1,32 +1,48 @@
+import {sidebarType, sidebarTypeVariables} from './sidebar-type.js';
 export function createFeature(require) {
     const React = require('react');
     // Use the platform UI face for Latin; let the OS pick the matching CJK face.
     // Size primary labels only, leaving metadata, icons and row geometry alone.
     const css = `
-      .kB3qhq_root {
-        --local-sidebar-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        font-family: var(--local-sidebar-ui-font) !important;
-        font-weight: 400;
+      .kB3qhq_root { ${sidebarTypeVariables()} font-family: var(--local-sidebar-ui-font) !important; font-weight: 400; }
+      .kB3qhq_root :is(.JoiKIa_title, .JoiKIa_searchResultTitle, .JoiKIa_renameInput,
+        .kB3qhq_panelTitle, .kB3qhq_newSessionLabel, .dsh-claude-account-user) {
+        ${sidebarType('primary')}
       }
-      .kB3qhq_root :is(.JoiKIa_title, .JoiKIa_searchResultTitle, .JoiKIa_renameInput, .kB3qhq_panelTitle) {
-        font-family: var(--local-sidebar-ui-font) !important;
-        font-size: 14px !important;
-        line-height: 20px !important;
-        font-weight: 400 !important;
+      .kB3qhq_root :is(.local-pins-heading, .dsh-claude-date-header,
+        .dsh-claude-ws-menu-trigger, .dsh-claude-ws-menu-label,
+        .Kjh-qa_sectionLabel, [data-dsh-claude-part~="section-label"],
+        [data-dsh-claude-ws-label], .dsh-claude-date-chip, .local-pins-project,
+        .JoiKIa_searchResultWorkspace, .JoiKIa_searchResultSnippet) {
+        ${sidebarType('secondary')}
       }
-      @media (forced-colors: none) and (prefers-contrast: no-preference) {
-        body:not([data-ds-dark-theme]) .kB3qhq_root [role="treeitem"]:not([aria-disabled="true"])
-          :is(.JoiKIa_title, .JoiKIa_searchResultTitle) {
-          color: color-mix(in srgb, currentColor 65%, black);
-        }
+      .kB3qhq_root :is(.JoiKIa_timestamp, .JoiKIa_time) { ${sidebarType('time')} }
+      /* The skin hides the host label and inserts a separate menu button.
+         Align the visible text, not the button's padded hit area. */
+      .kB3qhq_root { --local-sidebar-section-inset: 10px; }
+      .kB3qhq_root .local-pins-heading {
+        padding-inline: var(--local-sidebar-section-inset) !important;
       }
-      .kB3qhq_root .JoiKIa_projectRow :is(.JoiKIa_title, .JoiKIa_renameInput) {
-        line-height: 1.5 !important;
+      .kB3qhq_root [data-sidebar-workspace-header] {
+        padding-inline-start: var(--local-sidebar-section-inset) !important;
       }
-      /* Session titles are one step smaller than workspace names; the line box
-         stays 20px so row geometry does not change. */
-      .kB3qhq_root :is([data-row-key^="session:"], [data-local-pinned-session]) .JoiKIa_title {
-        font-size: 13px !important;
+      .kB3qhq_root [data-sidebar-workspace-header] :is(.Kjh-qa_sectionLabel, [data-dsh-claude-ws-label]) {
+        left: 0 !important;
+        margin-inline-start: 0 !important;
+      }
+      .kB3qhq_root [data-sidebar-workspace-header] .dsh-claude-ws-menu-trigger {
+        left: calc(var(--local-sidebar-section-inset) - 6px) !important;
+        padding-inline: 6px !important;
+        gap: 5px !important;
+      }
+      .kB3qhq_root .dsh-claude-date-header {
+        padding-inline: var(--local-sidebar-section-inset) !important;
+      }
+      /* Archived/disabled rows retain their lower emphasis without changing
+         the shared color hierarchy for normal and selected sessions. */
+      .kB3qhq_root :is(.JoiKIa_archived, [aria-disabled="true"]) {
+        --local-sidebar-primary-color: var(--dsw-alias-label-caption);
+        --local-sidebar-secondary-color: var(--dsw-alias-label-caption);
       }
     `;
     // Read rendered order only when invoked; no polling or DOM observer.

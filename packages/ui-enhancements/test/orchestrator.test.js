@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
-const keys = ['typographySessions', 'sidebarGlass', 'fileTooltips', 'closePriority', 'sidechatShortcut', 'runningSessions', 'pinnedSessions', 'projectSubtitles'];
+const keys = ['typographySessions', 'sidebarGlass', 'fileTooltips', 'closePriority', 'sidechatShortcut', 'runningSessions', 'pinnedSessions', 'projectSubtitles', 'workspaceCollapse'];
 function setup(value) {
   let plugin, subscriber;
   let snapshot = arguments.length === 0 ? {} : value;
@@ -29,7 +29,7 @@ function setup(value) {
   return {forks, update(value) {snapshot = value; subscriber();}, dispose() {for (const fn of cleanups.reverse()) fn();}};
 }
 
-test('one module entry installs eight independently scoped features', () => {
+test('one module entry installs nine independently scoped features', () => {
   const state = setup();
   assert.equal(state.forks.length, keys.length);
   assert.ok(state.forks.every(fork => typeof fork.feature.apply === 'function'));

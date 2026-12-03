@@ -35,7 +35,6 @@ export function createFeature(require) {
       -webkit-mask: ${folderIconMask()} center / contain no-repeat;
       mask: ${folderIconMask()} center / contain no-repeat;
     }
-    ${row}[aria-selected="true"] > .dsh-claude-date-chip { color: var(--dsw-alias-label-secondary); }
   `;
   function ProjectSubtitles() {
     return React.createElement('style', {'data-local-project-subtitles': true}, css);

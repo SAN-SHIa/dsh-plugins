@@ -89,8 +89,9 @@ export function createFeature(require) {
   `;
   function RunningSessionStyle() {
     const hidden = React.useSyncExternalStore(subscribeVisibility, isHidden, serverHidden);
-    return React.createElement('style', {'data-local-running-sessions': 'equalizer'},
-      hidden ? css + pausedCss : css);
+    return React.createElement(React.Fragment, null,
+      React.createElement('style', {'data-local-running-sessions': 'equalizer'}, css),
+      React.createElement('style', {'data-local-running-pause': true}, hidden ? pausedCss : ''));
   }
   return {
     inject: ['slots'],

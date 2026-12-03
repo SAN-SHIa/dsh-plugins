@@ -2,14 +2,224 @@
 window.__ModuleLoader__.load({
   id: 'dsh-ui-enhancements',
   factory(require) {
+// Reversible adapter around the host's stable workspace anchors; no polling.
+function mountWorkspaceCollapse(sidebar, {label, getExpanded, setExpanded}) {
+  const header = sidebar?.querySelector('[data-sidebar-workspace-header]');
+  const root = header?.parentElement;
+  const list = root?.querySelector(':scope > [data-sidebar-list-area]');
+  if (!header || !list || root.hasAttribute('data-local-workspace-collapse')) return () => {};
+  const doc = header.ownerDocument;
+  const button = doc.createElement('button');
+  button.type = 'button'; button.className = 'local-workspace-collapse';
+  const icon = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  for (const [name, value] of Object.entries({viewBox: '0 0 16 16', width: '12', height: '12',
+    fill: 'none', stroke: 'currentColor', 'stroke-width': '1.5', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true'})) icon.setAttribute(name, value);
+  const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'm6 4 4 4-4 4'); icon.append(path); button.append(icon);
+  const oldId = list.getAttribute('id');
+  if (!oldId) list.id = 'local-workspace-list-' + (globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2));
+  button.setAttribute('aria-controls', list.id);
+  root.setAttribute('data-local-workspace-collapse', '');
+  const sync = () => {
+    const expanded = getExpanded();
+    root.toggleAttribute('data-local-workspace-folded', !expanded);
+    button.setAttribute('aria-expanded', String(expanded));
+    button.setAttribute('aria-label', label(expanded)); button.title = label(expanded);
+  };
+  const toggle = event => { event.stopPropagation(); setExpanded(!getExpanded()); sync(); };
+  const reveal = event => {
+    if (button.contains(event.target) || getExpanded()) return;
+    if (!event.target.closest?.('button,input,[role="button"]')) return;
+    setExpanded(true); sync();
+  };
+  button.addEventListener('click', toggle);
+  header.addEventListener('click', reveal, true); header.addEventListener('focus', reveal, true);
+  // Anchored controls must follow the title in DOM order for CSS anchor resolution.
+  header.append(button); sync();
+  return () => {
+    button.removeEventListener('click', toggle);
+    header.removeEventListener('click', reveal, true); header.removeEventListener('focus', reveal, true);
+    if (button.contains(doc.activeElement)) header.querySelector('button:not(.local-workspace-collapse),input')?.focus();
+    button.remove(); root.removeAttribute('data-local-workspace-folded'); root.removeAttribute('data-local-workspace-collapse');
+    if (!oldId) list.removeAttribute('id');
+  };
+}
+
+// Single source of truth; fallbacks also support independently enabled features.
+function sidebarType(tier) {
+  const scale = {primary: [14, 20], secondary: [12, 15], time: [11, 15]};
+  const [size, line] = scale[tier];
+  const color = tier === 'time' ? 'tertiary' : tier;
+  return 'font-size: var(--local-sidebar-' + tier + '-size, ' + size + 'px) !important;' +
+    'line-height: var(--local-sidebar-' + tier + '-line, ' + line + 'px) !important;' +
+    'font-family: var(--local-sidebar-ui-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif) !important;' +
+    'font-weight: 400 !important;' +
+    'color: var(--local-sidebar-' + tier + '-color, var(--dsw-alias-label-' + color + ')) !important;';
+}
+
+function sidebarTypeVariables() {
+  return '--local-sidebar-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;' +
+    '--local-sidebar-primary-size:14px;--local-sidebar-primary-line:20px;' +
+    '--local-sidebar-secondary-size:12px;--local-sidebar-secondary-line:15px;' +
+    '--local-sidebar-time-size:11px;--local-sidebar-time-line:15px;';
+}
+
+// Pure projections: retain identities when visible fields are unchanged.
+function createPinnedSelectors() {
+  const same = (a, b) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
+  return {
+    order(pins, archived) {
+      const excluded = new Set(archived);
+      const wanted = [...new Set(pins)].filter(id => !excluded.has(id));
+      let previous = [], keys = [];
+      return state => {
+        const visible = [];
+        const nextKeys = [];
+        for (const id of wanted) {
+          const row = state.byId[id];
+          if (!row || row.origin === 'subagent' || (row.blank && !(row.retainedBy?.mainView > 0))) continue;
+          // Missing/invalid timestamps sort last; equal times keep host pin order.
+          const time = Number.isFinite(row.updatedAt) ? row.updatedAt : -Infinity;
+          visible.push({id, time}); nextKeys.push(id, time);
+        }
+        if (same(keys, nextKeys)) return previous;
+        keys = nextKeys;
+        const sorted = visible.sort((a, b) => a.time === b.time ? 0 : a.time > b.time ? -1 : 1).map(row => row.id);
+        if (!same(previous, sorted)) previous = sorted;
+        return previous;
+      };
+    },
+    row(id) {
+      let previous, fields = [];
+      return state => {
+        const row = state.byId[id];
+        if (!row) { previous = undefined; fields = []; return previous; }
+        const next = [row.id, row.title, row.cwd, row.blank, row.running, row.updatedAt, (row.retainedBy?.mainView ?? 0) > 0];
+        if (!previous || !same(fields, next)) {
+          fields = next;
+          previous = {id: next[0], title: next[1], cwd: next[2], blank: next[3], running: next[4],
+            updatedAt: next[5], retainedBy: {mainView: next[6] ? 1 : 0}};
+        }
+        return previous;
+      };
+    },
+    status(id) {
+      let previous, fields = [];
+      return state => {
+        const status = state.get(id);
+        if (!status) { previous = undefined; fields = []; return previous; }
+        const next = [status.running, status.completionUnread, status.pendingInteraction?.kind];
+        if (!previous || !same(fields, next)) {
+          fields = next;
+          previous = {running: next[0], completionUnread: next[1],
+            pendingInteraction: next[2] === undefined ? undefined : {kind: next[2]}};
+        }
+        return previous;
+      };
+    },
+    children(id) {
+      let previous = [];
+      return state => {
+        const catalog = state.projectionsBySession[id]?.values.subagentCatalog || [];
+        let changed = catalog.length !== previous.length;
+        // Check in O(children), allocate only on an actual change. No joined id
+        // strings, repeated split/includes, or quadratic membership scans.
+        for (let i = 0; !changed && i < catalog.length; i++) {
+          const child = catalog[i];
+          changed = child.id !== previous[i].id || state.byId[child.id]?.running !== previous[i].running;
+        }
+        if (changed) previous = catalog.map(child => ({id: child.id, running: state.byId[child.id]?.running}));
+        return previous;
+      };
+    },
+  };
+}
+
+function countRunningChildren(children, statuses) {
+  let count = 0;
+  for (const child of children) if ((statuses.get(child.id)?.running ?? child.running) === true) count++;
+  return count;
+}
+
+// Shared across pinned rows; each workspace membership is indexed once per
+// items-array revision. Weak references do not retain previous snapshots.
+function createWorkspaceLookup() {
+  const revisions = new WeakMap();
+  return (state, id) => {
+    let index = revisions.get(state.items);
+    if (!index) {
+      index = new Map();
+      for (const workspace of state.items) for (const member of workspace.sessionIds) {
+        if (!index.has(member)) index.set(member, workspace);
+      }
+      revisions.set(state.items, index);
+    }
+    return index.get(id);
+  };
+}
+
+// Demand-driven, shared minute clock. No timer while hidden or unsubscribed.
+function createMinuteClock({now = () => Date.now(), doc = () => globalThis.document,
+  schedule = (fn, delay) => setTimeout(fn, delay), cancel = id => clearTimeout(id)} = {}) {
+  const listeners = new Set();
+  let value = Math.floor(now() / 60000) * 60000;
+  let timer = null, document;
+  const stop = () => { if (timer !== null) cancel(timer); timer = null; };
+  const update = () => {
+    const next = Math.floor(now() / 60000) * 60000;
+    if (next === value) return;
+    value = next;
+    for (const fn of listeners) fn();
+  };
+  const arm = () => {
+    if (timer !== null || !listeners.size || document?.hidden) return;
+    timer = schedule(() => { timer = null; update(); arm(); }, 60000 - (now() % 60000));
+  };
+  const visibility = () => { stop(); if (!document?.hidden) { update(); arm(); } };
+  return {
+    getSnapshot: () => value,
+    idleSubscribe: () => () => {},
+    subscribe(fn) {
+      listeners.add(fn);
+      if (listeners.size === 1) {
+        document = doc();
+        document?.addEventListener('visibilitychange', visibility);
+      }
+      update(); arm();
+      return () => {
+        listeners.delete(fn);
+        if (!listeners.size) {
+          stop(); document?.removeEventListener('visibilitychange', visibility); document = undefined;
+        }
+      };
+    },
+  };
+}
+// Hide only duplicates represented by the mounted Pinned section. Search result
+// rows have no session row key, and remain searchable. Hex-escape every codepoint
+// instead of interpolating arbitrary session ids into a CSS attribute selector.
+function pinnedDuplicateCss(ids) {
+  if (!ids.length) return '';
+  const quote = value => [...value].map(c => '\\' + c.codePointAt(0).toString(16) + ' ').join('');
+  const rows = ':is(' + [...new Set(ids)].sort().map(id => '[data-row-key="' + quote('session:' + id) + '"]').join(',') + ')';
+  const scope = '.kB3qhq_root:has(.local-pins) [data-sidebar-list-area] ';
+  // AnimatedRows adds single-child wrappers; hide those too to remove their
+  // reserved height/margins, but never a tree/group containing other rows.
+  const wrapper = ':not([role="tree"]):has(> ' + rows + '):not(:has(> :not(' + rows + ')))';
+  return scope + rows + ', ' + scope + wrapper + '{display:none !important;}';
+}
+
 // One geometry for native date-view rows and the pinned projection.
 // Only CSS is shared: host menus, selection and remote decorations keep ownership.
+
 function folderIconMask() {
   return `url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M1.5 4.5a1 1 0 0 1 1-1h3.2l1.3 1.5h6.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z%27 fill=%27none%27 stroke=%27black%27 stroke-width=%271.2%27 stroke-linejoin=%27round%27/%3E%3C/svg%3E")`;
 }
 
 function sessionRowLayout(row) {
   return `
+    /* Extend the painted row 2px left and 6px right. Compensate the
+       content insets so title, badges and timestamp retain their positions. */
     ${row} {
       position: relative !important;
       display: flex !important;
@@ -18,8 +228,9 @@ function sessionRowLayout(row) {
       min-height: 44px !important;
       border-inline: 1px solid transparent !important;
       border-radius: 6px !important;
-      padding: 5px 8px 19px 26px !important;
-      margin: 0 !important;
+      padding: 5px 14px 19px 28px !important;
+      width: calc(100% + 8px) !important;
+      margin: 0 -6px 0 -2px !important;
       gap: 0 !important;
       align-items: center !important;
       background-clip: padding-box;
@@ -29,12 +240,11 @@ function sessionRowLayout(row) {
       flex: 1 1 auto !important;
       min-width: 0;
       margin: 0 !important;
-      font-size: 13px !important;
-      line-height: 20px !important;
+      ${sidebarType('primary')}
     }
     ${row} > .JoiKIa_slot {
       position: absolute !important;
-      inset: 5px auto auto 5px !important;
+      inset: 5px auto auto 7px !important;
       width: 16px !important;
       height: 20px !important;
       margin: 0 !important;
@@ -44,9 +254,9 @@ function sessionRowLayout(row) {
       justify-content: center;
     }
     /* Remote badges use the left gutter. Running bars keep the right seat. */
-    ${row}:has(> .JoiKIa_slot > svg[data-state="ongoing"]) { padding-right: 30px !important; }
+    ${row}:has(> .JoiKIa_slot > svg[data-state="ongoing"]) { padding-right: 36px !important; }
     ${row} > .JoiKIa_slot:has(> svg[data-state="ongoing"]) {
-      inset: 5px 8px auto auto !important;
+      inset: 5px 14px auto auto !important;
     }
     ${row} > :is(.JoiKIa_rowResting, .JoiKIa_rowActions) {
       position: static !important;
@@ -59,7 +269,7 @@ function sessionRowLayout(row) {
       display: block !important;
       position: absolute !important;
       position-anchor: auto;
-      inset: 26px 8px auto 26px !important;
+      inset: 26px 14px auto 28px !important;
       width: auto !important;
       max-width: none !important;
       max-inline-size: none !important;
@@ -71,15 +281,37 @@ function sessionRowLayout(row) {
       overflow: hidden;
       white-space: nowrap;
       text-overflow: ellipsis;
-      font-size: 11px !important;
-      line-height: 15px !important;
-      color: var(--dsw-alias-label-tertiary);
+      ${sidebarType('secondary')}
+    }
+    /* Reuse the host's relative updatedAt label; no extra session subscription
+       or timer. Keep it visible on the project line when hover actions appear. */
+    ${row} > .JoiKIa_rowResting { display: contents !important; }
+    /* Only hide the passive badge; keep the permission-aware unpin button
+       in the host action strip for hover, keyboard focus and touch controls. */
+    ${row} > .JoiKIa_rowResting > .JoiKIa_pinIndicator { display: none !important; }
+    ${row} .JoiKIa_timestamp {
+      display: block !important;
+      position: absolute !important;
+      inset: 26px 14px auto auto !important;
+      height: 15px;
+      max-width: 5em;
+      margin: 0 !important;
+      ${sidebarType('time')}
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      text-align: end;
+    }
+    ${row}:has(.JoiKIa_timestamp) :is(.dsh-claude-date-chip, .local-pins-project) {
+      inset-inline-end: 78px !important;
+    }
+    @media (hover: hover) {
+      ${row}:is(:hover, .JoiKIa_menuOpen) > .JoiKIa_rowResting > :not(.JoiKIa_timestamp) { display: none !important; }
+      html[data-input-modality="keyboard"] ${row}:focus-within > .JoiKIa_rowResting > :not(.JoiKIa_timestamp) { display: none !important; }
     }
     ${row} .local-pins-folder {
       position: absolute; left: 0; top: 2px; width: 11px; height: 11px;
-    }
-    ${row}[aria-selected="true"] :is(.dsh-claude-date-chip, .local-pins-project) {
-      color: var(--dsw-alias-label-secondary);
     }
   `;
 }
@@ -246,30 +478,45 @@ function createFeature(require) {
     // Use the platform UI face for Latin; let the OS pick the matching CJK face.
     // Size primary labels only, leaving metadata, icons and row geometry alone.
     const css = `
-      .kB3qhq_root {
-        --local-sidebar-ui-font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        font-family: var(--local-sidebar-ui-font) !important;
-        font-weight: 400;
+      .kB3qhq_root { ${sidebarTypeVariables()} font-family: var(--local-sidebar-ui-font) !important; font-weight: 400; }
+      .kB3qhq_root :is(.JoiKIa_title, .JoiKIa_searchResultTitle, .JoiKIa_renameInput,
+        .kB3qhq_panelTitle, .kB3qhq_newSessionLabel, .dsh-claude-account-user) {
+        ${sidebarType('primary')}
       }
-      .kB3qhq_root :is(.JoiKIa_title, .JoiKIa_searchResultTitle, .JoiKIa_renameInput, .kB3qhq_panelTitle) {
-        font-family: var(--local-sidebar-ui-font) !important;
-        font-size: 14px !important;
-        line-height: 20px !important;
-        font-weight: 400 !important;
+      .kB3qhq_root :is(.local-pins-heading, .dsh-claude-date-header,
+        .dsh-claude-ws-menu-trigger, .dsh-claude-ws-menu-label,
+        .Kjh-qa_sectionLabel, [data-dsh-claude-part~="section-label"],
+        [data-dsh-claude-ws-label], .dsh-claude-date-chip, .local-pins-project,
+        .JoiKIa_searchResultWorkspace, .JoiKIa_searchResultSnippet) {
+        ${sidebarType('secondary')}
       }
-      @media (forced-colors: none) and (prefers-contrast: no-preference) {
-        body:not([data-ds-dark-theme]) .kB3qhq_root [role="treeitem"]:not([aria-disabled="true"])
-          :is(.JoiKIa_title, .JoiKIa_searchResultTitle) {
-          color: color-mix(in srgb, currentColor 65%, black);
-        }
+      .kB3qhq_root :is(.JoiKIa_timestamp, .JoiKIa_time) { ${sidebarType('time')} }
+      /* The skin hides the host label and inserts a separate menu button.
+         Align the visible text, not the button's padded hit area. */
+      .kB3qhq_root { --local-sidebar-section-inset: 10px; }
+      .kB3qhq_root .local-pins-heading {
+        padding-inline: var(--local-sidebar-section-inset) !important;
       }
-      .kB3qhq_root .JoiKIa_projectRow :is(.JoiKIa_title, .JoiKIa_renameInput) {
-        line-height: 1.5 !important;
+      .kB3qhq_root [data-sidebar-workspace-header] {
+        padding-inline-start: var(--local-sidebar-section-inset) !important;
       }
-      /* Session titles are one step smaller than workspace names; the line box
-         stays 20px so row geometry does not change. */
-      .kB3qhq_root :is([data-row-key^="session:"], [data-local-pinned-session]) .JoiKIa_title {
-        font-size: 13px !important;
+      .kB3qhq_root [data-sidebar-workspace-header] :is(.Kjh-qa_sectionLabel, [data-dsh-claude-ws-label]) {
+        left: 0 !important;
+        margin-inline-start: 0 !important;
+      }
+      .kB3qhq_root [data-sidebar-workspace-header] .dsh-claude-ws-menu-trigger {
+        left: calc(var(--local-sidebar-section-inset) - 6px) !important;
+        padding-inline: 6px !important;
+        gap: 5px !important;
+      }
+      .kB3qhq_root .dsh-claude-date-header {
+        padding-inline: var(--local-sidebar-section-inset) !important;
+      }
+      /* Archived/disabled rows retain their lower emphasis without changing
+         the shared color hierarchy for normal and selected sessions. */
+      .kB3qhq_root :is(.JoiKIa_archived, [aria-disabled="true"]) {
+        --local-sidebar-primary-color: var(--dsw-alias-label-caption);
+        --local-sidebar-secondary-color: var(--dsw-alias-label-caption);
       }
     `;
     // Read rendered order only when invoked; no polling or DOM observer.
@@ -361,17 +608,17 @@ function createFeature(require) {
         ${column} .kB3qhq_root { background: transparent !important; }
         @media (hover: hover) {
           ${column} ${session}:not([aria-selected="true"]):hover {
-            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 4%, transparent) !important;
+            background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent) !important;
           }
         }
         ${column} ${session}[aria-selected="true"] {
           /* Neutral tint instead of a large saturated brand-color plate. */
-          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 8%, transparent) !important;
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent) !important;
           background-image: none !important;
-          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent) !important;
+          box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent) !important;
         }
         ${desktop} body[data-ds-dark-theme] ${frame} > .PIRFFq_sidebarCol ${session}[aria-selected="true"] {
-          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 11%, transparent) !important;
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 7%, transparent) !important;
         }
       }
     `;
@@ -651,8 +898,9 @@ function createFeature(require) {
   `;
   function RunningSessionStyle() {
     const hidden = React.useSyncExternalStore(subscribeVisibility, isHidden, serverHidden);
-    return React.createElement('style', {'data-local-running-sessions': 'equalizer'},
-      hidden ? css + pausedCss : css);
+    return React.createElement(React.Fragment, null,
+      React.createElement('style', {'data-local-running-sessions': 'equalizer'}, css),
+      React.createElement('style', {'data-local-running-pause': true}, hidden ? pausedCss : ''));
   }
   return {
     inject: ['slots'],
@@ -677,34 +925,22 @@ function createFeature(require) {
   const FOLDER = folderIconMask();
   const css =
     '.local-pins{min-width:0;margin:4px 0 8px;color:var(--dsw-alias-label-primary);font:inherit}' +
-    '.local-pins-heading{display:flex;align-items:center;gap:5px;min-height:28px;line-height:20px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;cursor:pointer}' +
+    '.local-pins-heading{display:flex;align-items:center;gap:5px;min-height:28px;padding:3px var(--dsh-sidebar-row-padding,9px);border:0;background:transparent;font:inherit;cursor:pointer;' + sidebarType('secondary') + '}' +
     '.local-pins-chevron{display:block;flex:none;width:12px;height:12px;transform:rotate(0deg);transition:transform 120ms ease-out}' +
     '.local-pins-heading[aria-expanded=true] .local-pins-chevron{transform:rotate(90deg)}' +
     '@media(prefers-reduced-motion:reduce){.local-pins-chevron{transition:none}}' +
     '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
-    '.local-pins-list{min-width:0;max-height:32vh;overflow:auto;padding-inline-end:6px;box-sizing:border-box}' +
+    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:32vh;overflow-x:hidden;overflow-y:auto;padding-inline:2px 12px;box-sizing:border-box}' +
     '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
     '.local-pins-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.local-pins-list [aria-selected=true] .local-pins-project{color:var(--dsw-alias-label-secondary)}' +
     sessionRowLayout('body .kB3qhq_root .local-pins-list [data-local-pinned-session]');
 
   function eligible(row) {
     return row && row.origin !== 'subagent' && (!row.blank || row.retainedBy.mainView > 0);
   }
-  // One shared minute clock: relative times only change once a minute, so no
-  // pinned row needs to re-render for it more often than that.
-  const clock = {
-    now: () => Math.floor(Date.now() / 60000) * 60000,
-    subscribe(fn) { const id = setInterval(fn, 60000); return () => clearInterval(id); },
-  };
-  const NONE = [];
-  const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
-  // A stable selection: keep the previous array when its members are unchanged,
-  // so unrelated session updates (streaming turns) never re-render this section.
-  const keep = () => {
-    let previous = [];
-    return next => same(previous, next) ? previous : (previous = next);
-  };
+  const clock = createMinuteClock();
+  const selectors = createPinnedSelectors();
+  const workspaceFor = createWorkspaceLookup();
   // Memoized lazily: creating the feature must not depend on React internals.
   let MemoRow;
   const rowComponent = () => MemoRow ??= (React.memo ? React.memo(PinnedRow) : PinnedRow);
@@ -713,20 +949,17 @@ function createFeature(require) {
     const pins = useWorkspaces(s => s.pinnedSessionIds);
     const archived = useWorkspaces(s => s.archivedSessionIds);
     const ready = useWorkspaces(s => s.phase === 'ready' && s.state !== 'loading');
-    const select = React.useMemo(() => {
-      const stable = keep();
-      const excluded = new Set(archived);
-      const wanted = [...new Set(pins)].filter(id => !excluded.has(id));
-      return sessions => stable(wanted.filter(id => eligible(sessions.byId[id])));
-    }, [pins, archived]);
+    const select = React.useMemo(() => selectors.order(pins, archived), [pins, archived]);
     const ids = useSessions(select);
+    const duplicateCss = React.useMemo(() => pinnedDuplicateCss(ids), [ids]);
     const home = useHostInfo(info => info.home);
     const panelActive = usePanelInfo(info => info.activePanelId !== null);
     const [expanded, setExpanded] = React.useState(true);
-    const minute = React.useSyncExternalStore(clock.subscribe, clock.now, clock.now);
+    const clockNeeded = expanded && ready && ids.length > 0;
+    const minute = React.useSyncExternalStore(clockNeeded ? clock.subscribe : clock.idleSubscribe, clock.getSnapshot, clock.getSnapshot);
     if (!ready || !ids.length) return null;
     return h('section', {className: 'local-pins', 'aria-label': t('heading')},
-      h('style', null, css),
+      h('style', null, css + duplicateCss),
       h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
         onClick: () => setExpanded(v => !v)}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
           'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
@@ -737,17 +970,16 @@ function createFeature(require) {
   }
   // Each row subscribes only to its own session, status and owning project.
   function PinItem({id, minute, home, panelActive, workspaceText, useSessions, useWorkspaces, useSessionStatus, ...rest}) {
-    const row = useSessions(s => s.byId[id]);
-    const status = useSessionStatus(s => s.get(id));
-    const workspace = useWorkspaces(s => s.items.find(item => item.sessionIds.includes(id)));
-    // The count needs both tables. Select a primitive from each so an unrelated
-    // update re-renders this row only when one of its own sub-agents changes.
-    const childIds = useSessions(sessions => (sessions.projectionsBySession[id]?.values.subagentCatalog || NONE).map(child => child.id).join(','));
-    const fallbackRunning = useSessions(sessions => childIds === '' ? 0 : childIds.split(',').filter(c => sessions.byId[c]?.running === true).join(','));
-    const liveRunning = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running === true).join(','));
-    const liveKnown = useSessionStatus(statuses => childIds === '' ? '' : childIds.split(',').filter(c => statuses.get(c)?.running !== undefined).join(','));
-    const runningSubagentCount = childIds === '' ? 0 : childIds.split(',').filter(c =>
-      liveKnown.split(',').includes(c) ? liveRunning.split(',').includes(c) : String(fallbackRunning).split(',').includes(c)).length;
+    const selectRow = React.useMemo(() => selectors.row(id), [id]);
+    const selectStatus = React.useMemo(() => selectors.status(id), [id]);
+    const selectChildren = React.useMemo(() => selectors.children(id), [id]);
+    const selectWorkspace = React.useMemo(() => state => workspaceFor(state, id), [id]);
+    const row = useSessions(selectRow);
+    const status = useSessionStatus(selectStatus);
+    const workspace = useWorkspaces(selectWorkspace);
+    const children = useSessions(selectChildren);
+    const selectCount = React.useMemo(() => state => countRunningChildren(children, state), [children]);
+    const runningSubagentCount = useSessionStatus(selectCount);
     if (!row) return null;
     return h(rowComponent(), {...rest, row, now: minute, home, t: workspaceText, selected: !panelActive && row.retainedBy.mainView > 0,
       workspace, status, runningSubagentCount});
@@ -839,7 +1071,6 @@ function createFeature(require) {
       -webkit-mask: ${folderIconMask()} center / contain no-repeat;
       mask: ${folderIconMask()} center / contain no-repeat;
     }
-    ${row}[aria-selected="true"] > .dsh-claude-date-chip { color: var(--dsw-alias-label-secondary); }
   `;
   function ProjectSubtitles() {
     return React.createElement('style', {'data-local-project-subtitles': true}, css);
@@ -856,9 +1087,54 @@ function createFeature(require) {
 
 return createFeature;
 })();
+const workspaceCollapse = (() => {
+function createFeature(require) {
+  const React = require('react');
+  const css = `
+    .kB3qhq_root [data-local-workspace-collapse] > [data-sidebar-workspace-header] {position:relative;padding-inline-start:var(--local-sidebar-section-inset,10px) !important;anchor-scope:--local-workspace-menu,--local-workspace-label;}
+    .kB3qhq_root [data-local-workspace-collapse] > [data-sidebar-workspace-header] .dsh-claude-ws-menu-trigger {left:calc(var(--local-sidebar-section-inset,10px) - 6px) !important;anchor-name:--local-workspace-menu;}
+    .kB3qhq_root [data-local-workspace-collapse] > [data-sidebar-workspace-header] :is(.Kjh-qa_sectionLabel,[data-dsh-claude-ws-label]) {anchor-name:--local-workspace-label;}
+    .kB3qhq_root [data-local-workspace-collapse] .dsh-claude-ws-menu-caret {display:none !important;}
+    .local-workspace-collapse {position:absolute;left:anchor(--local-workspace-menu right, anchor(--local-workspace-label right, 100px));top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;}
+    .local-workspace-collapse:hover {background:var(--dsw-alias-interactive-bg-hover);}
+    .local-workspace-collapse:focus-visible {outline:2px solid currentColor;outline-offset:-2px;}
+    .local-workspace-collapse[aria-expanded=true] svg {transform:rotate(90deg);}
+    .kB3qhq_root [data-local-workspace-collapse][data-local-workspace-folded] {height:auto !important;min-height:0 !important;flex:none !important;}
+    .kB3qhq_root [data-local-workspace-folded] > [data-sidebar-list-area] {display:none !important;}
+  `;
+  return {
+    inject: ['slots', 'locale'],
+    apply(ctx) {
+      let expanded = true;
+      ctx.effect(() => ctx.locale.register('localWorkspaceCollapse', {
+        en: {collapse: 'Collapse workspace list', expand: 'Expand workspace list'},
+        zh: {collapse: '收起工作区列表', expand: '展开工作区列表'},
+      }));
+      function CollapseControl({wide, t}) {
+        const anchor = React.useRef(null);
+        React.useLayoutEffect(() => {
+          if (!wide) return;
+          return mountWorkspaceCollapse(anchor.current?.closest('.kB3qhq_root'), {
+            label: open => t(open ? 'collapse' : 'expand'),
+            getExpanded: () => expanded, setExpanded: value => {expanded = value;},
+          });
+        }, [wide, t]);
+        return React.createElement(React.Fragment, null,
+          React.createElement('span', {ref: anchor, hidden: true}),
+          React.createElement('style', {'data-local-workspace-collapse-style': true}, css));
+      }
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action', id: 'local-workspace-collapse', locale: 'localWorkspaceCollapse', order: 1003,
+      }, CollapseControl));
+    },
+  };
+}
+
+return createFeature;
+})();
 // The entry only orchestrates independently disposable feature scopes.
 function createPlugin(require) {
-  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles};
+  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse};
   return {
     inject: ['configForms'],
     apply(ctx) {

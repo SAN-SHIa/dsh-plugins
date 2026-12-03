@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {createFeature} from '../src/features/running-sessions.js';
 
 // Static contract checks, not simulated DOM or visual verification.
 const source = readFileSync(new URL('../src/features/running-sessions.js', import.meta.url), 'utf8');
@@ -53,7 +54,8 @@ test('hidden and occluded indicators pause without per-row observers or loops', 
   assert.match(source, /useSyncExternalStore\(subscribeVisibility, isHidden, serverHidden\)/);
   assert.match(source, /document\.addEventListener\('visibilitychange', notify\)/);
   assert.match(source, /document\.removeEventListener\('visibilitychange', notify\)/);
-  assert.match(source, /hidden \? css \+ pausedCss : css/);
+  assert.ok(source.includes("'equalizer'}, css)"));
+  assert.ok(source.includes("hidden ? pausedCss : ''"));
   assert.match(source, /\[data-sidebar-collapsed\]/);
   // The skin's own "reduced" flag is a styling preference, not an accessibility
   // signal, so it must not freeze the equalizer; the OS preference still does.
@@ -68,4 +70,15 @@ test('reduced motion keeps a static equalizer; forced colors retain visible bars
   assert.match(source, /forced-colors: active/);
   assert.match(source, /forced-color-adjust: none/);
   assert.equal((source.match(/--local-eq-\d: CanvasText/g) || []).length, 4);
+});
+test('visibility changes preserve the main CSS string and only replace the pause rule', () => {
+  let component, hidden = false;
+  const react = {Fragment: 'fragment', useSyncExternalStore: () => hidden,
+    createElement: (type, props, ...children) => ({type, props, children})};
+  createFeature(() => react).apply({slots: {inject: (_, fn) => fn(), register: (_, fn) => {component = fn;}}});
+  const shown = component(); hidden = true; const asleep = component();
+  assert.equal(shown.children[0].children[0], asleep.children[0].children[0]);
+  assert.equal(shown.children[1].children[0], '');
+  assert.match(asleep.children[1].children[0], /animation-play-state: paused/);
+  assert.doesNotMatch(asleep.children[1].children[0], /@keyframes/);
 });

@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery';
 
 export const Config = z.object({
+  workspaceCollapse: z.boolean().default(true).volatile().description('Collapse or expand the entire workspace list / 折叠整个工作区列表'),
   typographySessions: z.boolean().default(true).volatile().description('System UI typography for sidebar titles and Command + 1/2/3 navigation'),
   projectSubtitles: z.boolean().default(true).volatile().description('Show the project as a second line under each session title / 项目名显示在会话标题下方'),
   pinnedSessions: z.boolean().default(true).volatile().description('Show pinned sessions above all workspaces / 在所有工作区上方显示置顶会话'),
