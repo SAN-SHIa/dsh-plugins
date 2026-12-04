@@ -1,6 +1,6 @@
 // The entry only orchestrates independently disposable feature scopes.
 export function createPlugin(require) {
-  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse};
+  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse, completedSessions};
   return {
     inject: ['configForms'],
     apply(ctx) {

@@ -91,3 +91,11 @@ test('deduplication CSS stays while folded, changes on unpin and vanishes on rec
   assert.notEqual(s.render().children[0].children[0], initial);
   s.ws.state = 'loading'; assert.equal(s.render(), null);
 });
+test('pinned rows grow naturally above Workspace rather than clipping to viewport height', () => {
+  const css = setup().render().children[0].children[0];
+  const listRule = css.slice(css.indexOf('.local-pins-list{')).split('}')[0];
+  assert.ok(listRule.includes('max-height:none'));
+  assert.ok(listRule.includes('overflow:visible'));
+  assert.ok(!listRule.includes('32vh'));
+  assert.ok(!listRule.includes('overflow-y:auto'));
+});

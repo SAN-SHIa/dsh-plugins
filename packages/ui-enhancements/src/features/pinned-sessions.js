@@ -17,7 +17,9 @@ export function createFeature(require) {
     '.local-pins-heading[aria-expanded=true] .local-pins-chevron{transform:rotate(90deg)}' +
     '@media(prefers-reduced-motion:reduce){.local-pins-chevron{transition:none}}' +
     '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
-    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:32vh;overflow-x:hidden;overflow-y:auto;padding-inline:2px 12px;box-sizing:border-box}' +
+    // Use the outer sidebar scrollport, not a fractional-height inner scroller
+    // that clips the last pinned row immediately above Workspace.
+    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:none;overflow:visible;padding-inline:2px 12px;box-sizing:border-box}' +
     '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
     '.local-pins-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     sessionRowLayout('body .kB3qhq_root .local-pins-list [data-local-pinned-session]');

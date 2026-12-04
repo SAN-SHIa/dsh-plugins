@@ -38,6 +38,16 @@ export function createFeature(require) {
       .kB3qhq_root .dsh-claude-date-header {
         padding-inline: var(--local-sidebar-section-inset) !important;
       }
+      /* Gently soften primary text in either theme using host colors.
+         Metadata and accessibility contrast preferences remain unchanged. */
+      @media (forced-colors: none) and (prefers-contrast: no-preference) {
+        body:not([data-ds-dark-theme]) .kB3qhq_root {
+          --local-sidebar-primary-color: color-mix(in srgb, var(--dsw-alias-label-primary) 85%, var(--dsw-alias-label-secondary));
+        }
+        body[data-ds-dark-theme] .kB3qhq_root {
+          --local-sidebar-primary-color: color-mix(in srgb, var(--dsw-alias-label-primary) 80%, var(--dsw-alias-label-secondary));
+        }
+      }
       /* Archived/disabled rows retain their lower emphasis without changing
          the shared color hierarchy for normal and selected sessions. */
       .kB3qhq_root :is(.JoiKIa_archived, [aria-disabled="true"]) {

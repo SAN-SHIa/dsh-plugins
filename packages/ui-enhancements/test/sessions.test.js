@@ -56,7 +56,9 @@ test('sidebar typography defines three shared tiers without changing row geometr
   const {css} = setup();
   for (const part of ['--local-sidebar-primary-size:14px', '--local-sidebar-secondary-size:12px', '--local-sidebar-time-size:11px',
     '.local-pins-heading', '.dsh-claude-date-header', '.dsh-claude-ws-menu-trigger', '.dsh-claude-ws-menu-label', '.Kjh-qa_sectionLabel', '.kB3qhq_newSessionLabel', '.dsh-claude-account-user']) assert.ok(css.includes(part));
-  assert.ok(css.includes('font-weight: 400 !important'));
+  assert.ok(css.includes('font-weight: var(--local-sidebar-primary-weight, 400) !important'));
+  assert.ok(css.includes('font-weight: var(--local-sidebar-secondary-weight, 400) !important'));
+  assert.ok(css.includes('font-weight: var(--local-sidebar-time-weight, 400) !important'));
   assert.ok(css.includes('var(--local-sidebar-primary-line, 20px)'));
   assert.ok(css.includes('var(--local-sidebar-secondary-line, 15px)'));
   assert.doesNotMatch(css, /border-inline|@font-face/);
@@ -71,7 +73,12 @@ test('all three text tiers use semantic theme colors without light-only darkenin
     assert.ok(css.includes('color: var(--local-sidebar-' + tier + '-color, var(--dsw-alias-label-' + color + ')) !important'));
   }
   assert.ok(css.includes('--local-sidebar-primary-color: var(--dsw-alias-label-caption)'));
-  assert.doesNotMatch(css, /color-mix|currentColor 65%|black/);
+  assert.doesNotMatch(css, /currentColor 65%|black/);
+  assert.ok(css.includes('body[data-ds-dark-theme] .kB3qhq_root'));
+  assert.ok(css.includes('body:not([data-ds-dark-theme]) .kB3qhq_root'));
+  assert.ok(css.includes('var(--dsw-alias-label-primary) 85%, var(--dsw-alias-label-secondary)'));
+  assert.ok(css.includes('var(--dsw-alias-label-primary) 80%, var(--dsw-alias-label-secondary)'));
+  assert.ok(css.includes('(forced-colors: none) and (prefers-contrast: no-preference)'));
 });
 
 test('registers three macOS commands without querying on startup', () => {

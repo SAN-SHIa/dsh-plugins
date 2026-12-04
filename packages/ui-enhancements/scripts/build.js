@@ -4,7 +4,7 @@ const root = new URL('../', import.meta.url);
 const features = [
   ['typographySessions', 'typography-sessions'], ['sidebarGlass', 'glass'],
   ['fileTooltips', 'file-tooltips'], ['closePriority', 'close-priority'], ['sidechatShortcut', 'sidechat'],
-  ['runningSessions', 'running-sessions'], ['pinnedSessions', 'pinned-sessions'], ['projectSubtitles', 'project-subtitles'], ['workspaceCollapse', 'workspace-collapse'],
+  ['runningSessions', 'running-sessions'], ['pinnedSessions', 'pinned-sessions'], ['projectSubtitles', 'project-subtitles'], ['workspaceCollapse', 'workspace-collapse'], ['completedSessions', 'completed-sessions'],
 ];
 // Keep feature factories lexically isolated with no bundler/runtime dependency.
 // Inline the shared row module into the same factory as its importing feature.

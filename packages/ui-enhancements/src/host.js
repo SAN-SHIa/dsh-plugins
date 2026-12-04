@@ -5,6 +5,7 @@ export const Config = z.object({
   typographySessions: z.boolean().default(true).volatile().description('System UI typography for sidebar titles and Command + 1/2/3 navigation'),
   projectSubtitles: z.boolean().default(true).volatile().description('Show the project as a second line under each session title / 项目名显示在会话标题下方'),
   pinnedSessions: z.boolean().default(true).volatile().description('Show pinned sessions above all workspaces / 在所有工作区上方显示置顶会话'),
+  completedSessions: z.boolean().default(true).volatile().description('Larger orange unread-completion dot / 放大完成未读标记并显示为橙色'),
   runningSessions: z.boolean().default(true).volatile().description('Show a four-bar ByteDance-colored equalizer for running sidebar sessions / 侧栏运行态微型均衡器'),
   sidebarGlass: z.boolean().default(true).volatile().description('Reveal native macOS sidebar vibrancy'),
   fileTooltips: z.boolean().default(true).volatile().description('Show local file paths on hover'),

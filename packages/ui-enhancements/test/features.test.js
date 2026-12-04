@@ -4,9 +4,9 @@ import {createFeature as closeFeature} from '../src/features/close-priority.js';
 import {createFeature as sidechatFeature} from '../src/features/sidechat.js';
 import {Config} from '../src/host.js';
 
-test('host publishes nine volatile settings with enabled defaults', () => {
+test('host publishes ten volatile settings with enabled defaults', () => {
   const fields = Object.values(Config.dict);
-  assert.equal(fields.length, 9);
+  assert.equal(fields.length, 10);
   for (const field of fields) {
     assert.equal(field.meta.volatile, true);
     assert.equal(field.meta.default, true);

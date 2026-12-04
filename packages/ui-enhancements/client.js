@@ -50,10 +50,11 @@ function sidebarType(tier) {
   const scale = {primary: [14, 20], secondary: [12, 15], time: [11, 15]};
   const [size, line] = scale[tier];
   const color = tier === 'time' ? 'tertiary' : tier;
+  const weight = 400;
   return 'font-size: var(--local-sidebar-' + tier + '-size, ' + size + 'px) !important;' +
     'line-height: var(--local-sidebar-' + tier + '-line, ' + line + 'px) !important;' +
     'font-family: var(--local-sidebar-ui-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif) !important;' +
-    'font-weight: 400 !important;' +
+    'font-weight: var(--local-sidebar-' + tier + '-weight, ' + weight + ') !important;' +
     'color: var(--local-sidebar-' + tier + '-color, var(--dsw-alias-label-' + color + ')) !important;';
 }
 
@@ -512,6 +513,16 @@ function createFeature(require) {
       .kB3qhq_root .dsh-claude-date-header {
         padding-inline: var(--local-sidebar-section-inset) !important;
       }
+      /* Gently soften primary text in either theme using host colors.
+         Metadata and accessibility contrast preferences remain unchanged. */
+      @media (forced-colors: none) and (prefers-contrast: no-preference) {
+        body:not([data-ds-dark-theme]) .kB3qhq_root {
+          --local-sidebar-primary-color: color-mix(in srgb, var(--dsw-alias-label-primary) 85%, var(--dsw-alias-label-secondary));
+        }
+        body[data-ds-dark-theme] .kB3qhq_root {
+          --local-sidebar-primary-color: color-mix(in srgb, var(--dsw-alias-label-primary) 80%, var(--dsw-alias-label-secondary));
+        }
+      }
       /* Archived/disabled rows retain their lower emphasis without changing
          the shared color hierarchy for normal and selected sessions. */
       .kB3qhq_root :is(.JoiKIa_archived, [aria-disabled="true"]) {
@@ -930,7 +941,9 @@ function createFeature(require) {
     '.local-pins-heading[aria-expanded=true] .local-pins-chevron{transform:rotate(90deg)}' +
     '@media(prefers-reduced-motion:reduce){.local-pins-chevron{transition:none}}' +
     '.local-pins-heading:focus-visible{outline:2px solid currentColor;outline-offset:-2px}' +
-    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:32vh;overflow-x:hidden;overflow-y:auto;padding-inline:2px 12px;box-sizing:border-box}' +
+    // Use the outer sidebar scrollport, not a fractional-height inner scroller
+    // that clips the last pinned row immediately above Workspace.
+    '.local-pins-list{min-width:0;width:calc(100% + 8px);margin-inline-start:-2px;max-height:none;overflow:visible;padding-inline:2px 12px;box-sizing:border-box}' +
     '.local-pins-folder{flex:none;width:11px;height:11px;background:currentColor;-webkit-mask:' + FOLDER + ' center / contain no-repeat;mask:' + FOLDER + ' center / contain no-repeat}' +
     '.local-pins-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
     sessionRowLayout('body .kB3qhq_root .local-pins-list [data-local-pinned-session]');
@@ -1132,9 +1145,50 @@ function createFeature(require) {
 
 return createFeature;
 })();
+const completedSessions = (() => {
+function createFeature(require) {
+  const React = require('react');
+  // Only the host-owned primary completion/unread dot, never a nested remote
+  // badge, hover card, running state or approval indicator. Keep its 16px seat.
+  const row = '.kB3qhq_root [role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
+  const dot = ':is(' + row + ' > .JoiKIa_slot, ' + row + ' > .JoiKIa_searchResultHeading > .JoiKIa_slot) > [data-state="done"]';
+  const css = `
+    ${dot} {
+      width: 9px !important;
+      height: 9px !important;
+      flex: none;
+      border: 0 !important;
+      border-radius: 50% !important;
+      corner-shape: round;
+      color: #c65a00 !important;
+      background: currentColor !important;
+      box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 18%, transparent) !important;
+      animation: none !important;
+    }
+    ${dot} > * { display: none; }
+    body[data-ds-dark-theme] ${dot} { color: #ffad4d !important; }
+    @media (forced-colors: active) {
+      ${dot} { color: Highlight !important; forced-color-adjust: none; box-shadow: none !important; outline: 1px solid CanvasText; }
+    }
+  `;
+  function CompletedStyle() {
+    return React.createElement('style', {'data-local-completed-sessions': true}, css);
+  }
+  return {
+    inject: ['slots'],
+    apply(ctx) {
+      ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
+        name: 'sidebar.footer.action', id: 'local-completed-sessions', order: 1004,
+      }, CompletedStyle));
+    },
+  };
+}
+
+return createFeature;
+})();
 // The entry only orchestrates independently disposable feature scopes.
 function createPlugin(require) {
-  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse};
+  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse, completedSessions};
   return {
     inject: ['configForms'],
     apply(ctx) {

@@ -3,10 +3,11 @@ export function sidebarType(tier) {
   const scale = {primary: [14, 20], secondary: [12, 15], time: [11, 15]};
   const [size, line] = scale[tier];
   const color = tier === 'time' ? 'tertiary' : tier;
+  const weight = 400;
   return 'font-size: var(--local-sidebar-' + tier + '-size, ' + size + 'px) !important;' +
     'line-height: var(--local-sidebar-' + tier + '-line, ' + line + 'px) !important;' +
     'font-family: var(--local-sidebar-ui-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif) !important;' +
-    'font-weight: 400 !important;' +
+    'font-weight: var(--local-sidebar-' + tier + '-weight, ' + weight + ') !important;' +
     'color: var(--local-sidebar-' + tier + '-color, var(--dsw-alias-label-' + color + ')) !important;';
 }
 
