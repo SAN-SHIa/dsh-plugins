@@ -1,3 +1,4 @@
+import {readSidebarExpanded, writeSidebarExpanded} from './sidebar-preferences.js';
 import {mountWorkspaceCollapse} from './workspace-collapse-control.js';
 export function createFeature(require) {
   const React = require('react');
@@ -16,7 +17,7 @@ export function createFeature(require) {
   return {
     inject: ['slots', 'locale'],
     apply(ctx) {
-      let expanded = true;
+      let expanded = readSidebarExpanded('workspace');
       ctx.effect(() => ctx.locale.register('localWorkspaceCollapse', {
         en: {collapse: 'Collapse workspace list', expand: 'Expand workspace list'},
         zh: {collapse: '收起工作区列表', expand: '展开工作区列表'},
@@ -27,7 +28,7 @@ export function createFeature(require) {
           if (!wide) return;
           return mountWorkspaceCollapse(anchor.current?.closest('.kB3qhq_root'), {
             label: open => t(open ? 'collapse' : 'expand'),
-            getExpanded: () => expanded, setExpanded: value => {expanded = value;},
+            getExpanded: () => expanded, setExpanded: value => {expanded = value; writeSidebarExpanded('workspace', value);},
           });
         }, [wide, t]);
         return React.createElement(React.Fragment, null,

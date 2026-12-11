@@ -2,6 +2,16 @@
 window.__ModuleLoader__.load({
   id: 'dsh-ui-enhancements',
   factory(require) {
+// Browser-profile UI preferences; unavailable storage must never block navigation.
+function readSidebarExpanded(section) {
+  try { return globalThis.localStorage?.getItem('local-ui.sidebar.' + section + '.expanded') !== 'false'; }
+  catch { return true; }
+}
+function writeSidebarExpanded(section, expanded) {
+  try { globalThis.localStorage?.setItem('local-ui.sidebar.' + section + '.expanded', String(expanded)); }
+  catch { /* Keep the in-memory interaction working when storage is unavailable. */ }
+}
+
 // Reversible adapter around the host's stable workspace anchors; no polling.
 function mountWorkspaceCollapse(sidebar, {label, getExpanded, setExpanded}) {
   const header = sidebar?.querySelector('[data-sidebar-workspace-header]');
@@ -50,7 +60,7 @@ function sidebarType(tier) {
   const scale = {primary: [14, 20], secondary: [12, 15], time: [11, 15]};
   const [size, line] = scale[tier];
   const color = tier === 'time' ? 'tertiary' : tier;
-  const weight = 400;
+  const weight = tier === 'primary' ? 450 : 400;
   return 'font-size: var(--local-sidebar-' + tier + '-size, ' + size + 'px) !important;' +
     'line-height: var(--local-sidebar-' + tier + '-line, ' + line + 'px) !important;' +
     'font-family: var(--local-sidebar-ui-font, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif) !important;' +
@@ -473,6 +483,81 @@ function createPinnedRow(require) {
   };
 }
 
+const workspaceRecency = (() => {
+function createFeature(require) {
+  const React = require('react');
+  // Pure projection: never writes registry order or moves React-owned DOM nodes.
+  function projectItems(items, summaries, view, archivedIds) {
+    if (view.orderBy !== 'updated' || view.groupBy === 'flat') return items;
+    const archived = new Set(archivedIds);
+    const rank = new Map(items.map(workspace => {
+      let latest = -Infinity;
+      for (const id of workspace.sessionIds) {
+        const session = summaries[id];
+        if (!session || session.blank || session.origin === 'subagent') continue;
+        if (view.archivedFilter === 'only' ? !archived.has(id) : view.archivedFilter !== 'show' && archived.has(id)) continue;
+        if (Number.isFinite(session.updatedAt)) latest = Math.max(latest, session.updatedAt);
+      }
+      return [workspace.workspaceId, latest];
+    }));
+    if (view.groupBy === 'workspace-tree') {
+      const paths = new Map(items.map(w => [w.path.replaceAll('\\', '/').replace(/\/+$/, ''), w.workspaceId]));
+      for (const workspace of items) {
+        let path = workspace.path.replaceAll('\\', '/').replace(/\/+$/, '');
+        const latest = rank.get(workspace.workspaceId);
+        while (path.includes('/')) {
+          path = path.slice(0, path.lastIndexOf('/'));
+          const parent = paths.get(path);
+          if (parent !== undefined) rank.set(parent, Math.max(rank.get(parent), latest));
+        }
+      }
+    }
+    const sorted = items.map((item, index) => ({item, index})).sort((a, b) => {
+      const ar = rank.get(a.item.workspaceId), br = rank.get(b.item.workspaceId);
+      return ar === br ? a.index - b.index : ar > br ? -1 : 1;
+    }).map(row => row.item);
+    return sorted.every((item, index) => item === items[index]) ? items : sorted;
+  }
+  return {
+    inject: ['slots', 'uiWorkspace'],
+    apply(ctx) {
+      ctx.slots.inject('sidebar.workspaces', () => {
+        const original = ctx.slots.entriesOfSlot('sidebar.workspaces')[0];
+        if (!original || typeof original.component !== 'function' || !original.store) return;
+        function SortedWorkspaceBrowser(props) {
+          const orderBy = props.useStore(s => s.orderBy);
+          const groupBy = props.useStore(s => s.groupBy);
+          const archivedFilter = props.useStore(s => s.archivedFilter ?? 'default');
+          const items = props.useWorkspaces(s => s.items);
+          const archivedIds = props.useWorkspaces(s => s.archivedSessionIds);
+          const selectOrder = React.useMemo(() => {
+            let previous = items;
+            return state => {
+              const next = projectItems(items, state.byId, {orderBy, groupBy, archivedFilter}, archivedIds);
+              if (next.length !== previous.length || next.some((item, index) => item !== previous[index])) previous = next;
+              return previous;
+            };
+          }, [items, orderBy, groupBy, archivedFilter, archivedIds]);
+          const sorted = props.useSessions(selectOrder);
+          const useSortedWorkspaces = React.useMemo(() => (select, equal) =>
+            props.useWorkspaces(state => select(state.items === items && sorted !== items ? {...state, items: sorted} : state), equal),
+          [props.useWorkspaces, items, sorted]);
+          return React.createElement(Browser, {...props, useWorkspaces: useSortedWorkspaces});
+        }
+        // Adapt the existing entry so its child-slot authorization and store survive.
+        // This inspected-host adapter is reversible and intentionally version-sensitive.
+        const Browser = original.component;
+        original.component = SortedWorkspaceBrowser;
+        return () => {
+          if (original.component === SortedWorkspaceBrowser) original.component = Browser;
+        };
+      });
+    },
+  };
+}
+
+return createFeature;
+})();
 const typographySessions = (() => {
 function createFeature(require) {
     const React = require('react');
@@ -603,6 +688,34 @@ function createFeature(require) {
     const column = `${desktop} ${frame} > .PIRFFq_sidebarCol`;
     const session = '[role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
     const css = `
+      @media (min-width: 768px) {
+        ${desktop} ${frame} > .PIRFFq_centerCol {
+          border-top-left-radius: 12px !important;
+          border-bottom-left-radius: 12px !important;
+          overflow: hidden;
+        }
+      }
+      @media (forced-colors: none) {
+        .kB3qhq_root [data-sidebar-scrollport] {
+          scrollbar-width: auto !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar {
+          width: 6px !important;
+          height: 6px !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-track {
+          background: transparent !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-thumb {
+          background: color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent) !important;
+          border: 1px solid transparent !important;
+          background-clip: padding-box !important;
+          border-radius: 999px !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-thumb:hover {
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent) !important;
+        }
+      }
       @media (min-width: 768px) and (prefers-reduced-transparency: no-preference)
         and (prefers-contrast: no-preference) and (forced-colors: none) {
         /* Only the backdrop needs an ancestor guard for third-party skins.
@@ -967,14 +1080,14 @@ function createFeature(require) {
     const duplicateCss = React.useMemo(() => pinnedDuplicateCss(ids), [ids]);
     const home = useHostInfo(info => info.home);
     const panelActive = usePanelInfo(info => info.activePanelId !== null);
-    const [expanded, setExpanded] = React.useState(true);
+    const [expanded, setExpanded] = React.useState(() => readSidebarExpanded('pinned'));
     const clockNeeded = expanded && ready && ids.length > 0;
     const minute = React.useSyncExternalStore(clockNeeded ? clock.subscribe : clock.idleSubscribe, clock.getSnapshot, clock.getSnapshot);
     if (!ready || !ids.length) return null;
     return h('section', {className: 'local-pins', 'aria-label': t('heading')},
       h('style', null, css + duplicateCss),
       h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
-        onClick: () => setExpanded(v => !v)}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
+        onClick: () => {const next = !expanded; writeSidebarExpanded('pinned', next); setExpanded(next);}}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
           'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
           strokeLinecap: 'round', strokeLinejoin: 'round'}, h('path', {d: 'm6 4 4 4-4 4'}))),
       expanded && h('div', {className: 'local-pins-list', role: 'tree', 'aria-label': t('heading')}, ids.map(id =>
@@ -1118,7 +1231,7 @@ function createFeature(require) {
   return {
     inject: ['slots', 'locale'],
     apply(ctx) {
-      let expanded = true;
+      let expanded = readSidebarExpanded('workspace');
       ctx.effect(() => ctx.locale.register('localWorkspaceCollapse', {
         en: {collapse: 'Collapse workspace list', expand: 'Expand workspace list'},
         zh: {collapse: '收起工作区列表', expand: '展开工作区列表'},
@@ -1129,7 +1242,7 @@ function createFeature(require) {
           if (!wide) return;
           return mountWorkspaceCollapse(anchor.current?.closest('.kB3qhq_root'), {
             label: open => t(open ? 'collapse' : 'expand'),
-            getExpanded: () => expanded, setExpanded: value => {expanded = value;},
+            getExpanded: () => expanded, setExpanded: value => {expanded = value; writeSidebarExpanded('workspace', value);},
           });
         }, [wide, t]);
         return React.createElement(React.Fragment, null,
@@ -1188,7 +1301,7 @@ return createFeature;
 })();
 // The entry only orchestrates independently disposable feature scopes.
 function createPlugin(require) {
-  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse, completedSessions};
+  const features = {typographySessions, sidebarGlass, fileTooltips, closePriority, sidechatShortcut, runningSessions, pinnedSessions, projectSubtitles, workspaceCollapse, completedSessions, workspaceRecency};
   return {
     inject: ['configForms'],
     apply(ctx) {

@@ -6,7 +6,7 @@ Four release packages for **DeepSeek Harness (DSH)**. MIT licensed. This reposit
 
 | Package | Features | Scope |
 | --- | --- | --- |
-| [`dsh-ui-enhancements`](packages/ui-enhancements/README.md) | 14 px regular system-font sidebar titles; Command + 1/2/3 session selection; native sidebar glass; local file path tooltips; sidebar-first close; Command + Option + S for Side Chat | DSH Web UI; macOS Desktop for default shortcuts/glass |
+| [`dsh-ui-enhancements`](packages/ui-enhancements/README.md) | 14 px system-font sidebar titles at weight 450; Command + 1/2/3 session selection; native sidebar glass; local file path tooltips; sidebar-first close; Command + Option + S for Side Chat | DSH Web UI; macOS Desktop for default shortcuts/glass |
 | [`dsh-deepseek-search`](packages/deepseek-search/README.md) | DeepSeek web search and page extraction as native model tools, without an MCP process | DSH host; your own DeepSeek API credential and network access required |
 | [`dsh-session-auto-name`](packages/session-auto-name/README.md) | Update session titles after each conversation turn with a date and current topic | DSH host; uses the session model and may incur additional API charges |
 | [`dsh-semantic-highlight`](packages/semantic-highlight/README.md) | Semantic keyword and sentence highlights, optional bold, and a live enable switch | DSH Web GUI; model-marked emphasis, no automatic recoloring of ordinary bold |

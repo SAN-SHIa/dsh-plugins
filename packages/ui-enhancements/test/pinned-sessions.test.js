@@ -17,7 +17,7 @@ function setup() {
   const React = {createElement: (type, props, ...children) => ({type, props, children}), useMemo: fn => fn(),
     useRef: () => ({current: {closest: () => ({querySelector: () => region})}}), useLayoutEffect: fn => {cleanup ??= fn();},
     memo: x => x, useSyncExternalStore: (subscribe, get) => {clockSubscription = subscribe; return get();},
-    useState: initial => initial === true ? [expanded, fn => {expanded = fn(expanded);}] : [target, v => {target = v;}], Fragment: 'fragment'};
+    useState: initial => typeof initial === 'function' ? [expanded, value => {expanded = value;}] : [target, v => {target = v;}], Fragment: 'fragment'};
   createFeature(name => name === 'react' ? React : {createPortal: node => node}).apply({
     slots: {inject: (_, fn) => fn(), register: (opts, fn) => {component = fn; props = opts.inject();}}, locale: {register: () => {}, bind: () => key => key}, contextMenus: {active: {}},
     sessions: {list: {getSnapshot: () => sessions}}, workspaces: {list: {getSnapshot: () => ws}},

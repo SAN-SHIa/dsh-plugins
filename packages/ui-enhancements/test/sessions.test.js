@@ -56,7 +56,7 @@ test('sidebar typography defines three shared tiers without changing row geometr
   const {css} = setup();
   for (const part of ['--local-sidebar-primary-size:14px', '--local-sidebar-secondary-size:12px', '--local-sidebar-time-size:11px',
     '.local-pins-heading', '.dsh-claude-date-header', '.dsh-claude-ws-menu-trigger', '.dsh-claude-ws-menu-label', '.Kjh-qa_sectionLabel', '.kB3qhq_newSessionLabel', '.dsh-claude-account-user']) assert.ok(css.includes(part));
-  assert.ok(css.includes('font-weight: var(--local-sidebar-primary-weight, 400) !important'));
+  assert.ok(css.includes('font-weight: var(--local-sidebar-primary-weight, 450) !important'));
   assert.ok(css.includes('font-weight: var(--local-sidebar-secondary-weight, 400) !important'));
   assert.ok(css.includes('font-weight: var(--local-sidebar-time-weight, 400) !important'));
   assert.ok(css.includes('var(--local-sidebar-primary-line, 20px)'));

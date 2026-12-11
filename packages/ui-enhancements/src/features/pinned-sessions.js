@@ -1,3 +1,4 @@
+import {readSidebarExpanded, writeSidebarExpanded} from './sidebar-preferences.js';
 import {createPinnedRow} from './pinned-session-row.js';
 import {sessionRowLayout, folderIconMask} from './session-row-layout.js';
 import {createPinnedSelectors, countRunningChildren, createWorkspaceLookup, createMinuteClock, pinnedDuplicateCss} from './pinned-performance.js';
@@ -43,14 +44,14 @@ export function createFeature(require) {
     const duplicateCss = React.useMemo(() => pinnedDuplicateCss(ids), [ids]);
     const home = useHostInfo(info => info.home);
     const panelActive = usePanelInfo(info => info.activePanelId !== null);
-    const [expanded, setExpanded] = React.useState(true);
+    const [expanded, setExpanded] = React.useState(() => readSidebarExpanded('pinned'));
     const clockNeeded = expanded && ready && ids.length > 0;
     const minute = React.useSyncExternalStore(clockNeeded ? clock.subscribe : clock.idleSubscribe, clock.getSnapshot, clock.getSnapshot);
     if (!ready || !ids.length) return null;
     return h('section', {className: 'local-pins', 'aria-label': t('heading')},
       h('style', null, css + duplicateCss),
       h('button', {type: 'button', className: 'local-pins-heading', 'aria-expanded': expanded,
-        onClick: () => setExpanded(v => !v)}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
+        onClick: () => {const next = !expanded; writeSidebarExpanded('pinned', next); setExpanded(next);}}, t('heading'), h('svg', {className: 'local-pins-chevron', viewBox: '0 0 16 16',
           'aria-hidden': true, focusable: false, fill: 'none', stroke: 'currentColor', strokeWidth: 1.5,
           strokeLinecap: 'round', strokeLinejoin: 'round'}, h('path', {d: 'm6 4 4 4-4 4'}))),
       expanded && h('div', {className: 'local-pins-list', role: 'tree', 'aria-label': t('heading')}, ids.map(id =>

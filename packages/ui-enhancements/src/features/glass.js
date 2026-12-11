@@ -7,6 +7,34 @@ export function createFeature(require) {
     const column = `${desktop} ${frame} > .PIRFFq_sidebarCol`;
     const session = '[role="treeitem"]:is([data-row-key^="session:"], [data-local-pinned-session], .JoiKIa_searchResultRow)';
     const css = `
+      @media (min-width: 768px) {
+        ${desktop} ${frame} > .PIRFFq_centerCol {
+          border-top-left-radius: 12px !important;
+          border-bottom-left-radius: 12px !important;
+          overflow: hidden;
+        }
+      }
+      @media (forced-colors: none) {
+        .kB3qhq_root [data-sidebar-scrollport] {
+          scrollbar-width: auto !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar {
+          width: 6px !important;
+          height: 6px !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-track {
+          background: transparent !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-thumb {
+          background: color-mix(in srgb, var(--dsw-alias-label-primary) 24%, transparent) !important;
+          border: 1px solid transparent !important;
+          background-clip: padding-box !important;
+          border-radius: 999px !important;
+        }
+        .kB3qhq_root [data-sidebar-scrollport]::-webkit-scrollbar-thumb:hover {
+          background-color: color-mix(in srgb, var(--dsw-alias-label-primary) 38%, transparent) !important;
+        }
+      }
       @media (min-width: 768px) and (prefers-reduced-transparency: no-preference)
         and (prefers-contrast: no-preference) and (forced-colors: none) {
         /* Only the backdrop needs an ancestor guard for third-party skins.

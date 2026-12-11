@@ -1,6 +1,7 @@
 import z from '@deepseek-ai/schemastery';
 
 export const Config = z.object({
+  workspaceRecency: z.boolean().default(true).volatile().description('Sort project folders by latest session activity with Last updated / 按最新会话活动排序项目文件夹'),
   workspaceCollapse: z.boolean().default(true).volatile().description('Collapse or expand the entire workspace list / 折叠整个工作区列表'),
   typographySessions: z.boolean().default(true).volatile().description('System UI typography for sidebar titles and Command + 1/2/3 navigation'),
   projectSubtitles: z.boolean().default(true).volatile().description('Show the project as a second line under each session title / 项目名显示在会话标题下方'),
